@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/server'
 import { listMeetings } from '@/lib/boarddocs'
 import {
   refreshBoardDocsMeeting,
+  boardDocsDate,
   boardDocsResultsGraceDays,
   isFutureBoardDocsMeeting,
   shouldPollBoardDocsResults,
@@ -13,7 +14,6 @@ import {
   dateInSchoolDistrict,
   getSchoolDistrict,
   isSchoolDistrictId,
-  shouldImportRegularMeeting,
   type SchoolDistrictId,
 } from '@/lib/school-districts'
 
@@ -50,8 +50,28 @@ export async function runImport(targetDistrictId: SchoolDistrictId | null) {
 
   for (const districtId of districtIds) {
     const district = getSchoolDistrict(districtId)
-    const oldestEligibleMeeting = new Date(`${dateInSchoolDistrict(district.timeZone)}T00:00:00`)
+    const today = dateInSchoolDistrict(district.timeZone)
+    // Future agendas must not move the catch-up date past meetings held today.
+    const { data: latestMeeting, error: latestMeetingError } = await adminClient
+      .from('meetings')
+      .select('meeting_date')
+      .eq('source', 'boarddocs')
+      .eq('district_id', districtId)
+      .lte('meeting_date', today)
+      .order('meeting_date', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (latestMeetingError) {
+      console.error(`Failed to read latest meeting for ${districtId}:`, latestMeetingError.message)
+      continue
+    }
+    const latestMeetingDate = latestMeeting?.meeting_date ?? null
+    const oldestEligibleMeeting = new Date(`${today}T00:00:00`)
     oldestEligibleMeeting.setDate(oldestEligibleMeeting.getDate() - lookbackDays)
+    const lookbackStart = boardDocsDate(oldestEligibleMeeting)
+    const catchUpStart = latestMeetingDate && latestMeetingDate < lookbackStart
+      ? latestMeetingDate
+      : lookbackStart
     let boardDocsMeetings
 
     try {
@@ -62,10 +82,9 @@ export async function runImport(targetDistrictId: SchoolDistrictId | null) {
       continue
     }
 
-    const recentMeetings = boardDocsMeetings.filter((m) => m.date >= oldestEligibleMeeting)
-    const regularMeetings = recentMeetings.filter((m) =>
-      shouldImportRegularMeeting(districtId, m.name)
-    )
+    const recentMeetings = boardDocsMeetings
+      .filter((m) => boardDocsDate(m.date) >= catchUpStart)
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
 
     let refreshed = 0
     let unchanged = 0
@@ -73,11 +92,12 @@ export async function runImport(targetDistrictId: SchoolDistrictId | null) {
     let refreshFailed = 0
     let skippedOutsideGrace = 0
     const skippedOld = boardDocsMeetings.length - recentMeetings.length
-    const skippedNonRegular = recentMeetings.length - regularMeetings.length
 
-    for (const meeting of regularMeetings) {
+    for (const meeting of recentMeetings) {
       try {
+        const isCatchUp = !latestMeetingDate || boardDocsDate(meeting.date) >= latestMeetingDate
         if (
+          !isCatchUp &&
           !isFutureBoardDocsMeeting(meeting.date, district.timeZone) &&
           !shouldPollBoardDocsResults(meeting.date, district.timeZone)
         ) {
@@ -102,17 +122,22 @@ export async function runImport(targetDistrictId: SchoolDistrictId | null) {
             refreshStatus: result.status,
           }
         ).catch(() => {})
+        // Do not advance the database's latest date past an unsuccessful import.
+        if (result.status === 'refresh_failed') {
+          console.error(`Failed to import ${districtId} meeting "${meeting.name}":`, result.error)
+          break
+        }
       } catch (err) {
         refreshFailed++
         const msg = err instanceof Error ? err.message : 'Unknown error'
         console.error(`Failed to import ${districtId} meeting "${meeting.name}":`, msg)
+        break
       }
     }
 
     console.log(
       `Import complete for ${districtId}: ${refreshed} refreshed, ${unchanged} unchanged, ` +
       `${awaitingResults} awaiting results, ${refreshFailed} failed, ${skippedOutsideGrace} outside grace, ` +
-      `${skippedNonRegular} non-regular skipped, ` +
       `${skippedOld} old skipped, ${boardDocsMeetings.length} total`
     )
   }

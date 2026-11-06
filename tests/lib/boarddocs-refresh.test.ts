@@ -236,6 +236,24 @@ describe('BoardDocs refresh lifecycle', () => {
     expect(mockPersistMeetingIngestion).not.toHaveBeenCalled()
   })
 
+  it('saves a new meeting without a published agenda as awaiting results', async () => {
+    const release = successfulRelease()
+    const database = admin(existing({
+      status: 'pending', boarddocs_content_hash: null,
+      boarddocs_results_seen_at: null, summaries: [],
+    }), 'token', [release])
+    mockGetMeetingContent.mockResolvedValue(content({
+      agendaItems: [], itemCount: 0, expectedItemCount: 0, hasOfficialResults: false,
+    }))
+
+    const result = await refreshBoardDocsMeeting(database.client, 'fairfax', meeting)
+
+    expect(result.status).toBe('awaiting_results')
+    expect(release.update).toHaveBeenCalledWith(expect.objectContaining({ boarddocs_refresh_error: null }))
+    expect(mockPersistMeetingIngestion).not.toHaveBeenCalled()
+    expect(mockRunSummarize).not.toHaveBeenCalled()
+  })
+
   it('returns immediately when another cron or manual refresh owns lease', async () => {
     const database = admin(existing(), null)
 

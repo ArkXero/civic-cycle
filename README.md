@@ -23,7 +23,7 @@ BoardDocs API
 Public browse / search / meeting detail pages
 
 Cron jobs (triggered externally via CRON_SECRET):
-  /api/cron/import-meetings   ← auto-import last 60 days, purge 90-day stale
+  /api/cron/import-meetings   ← catch up all meeting types since each district's latest meeting
   /api/cron/send-alerts       ← match keywords, send Resend emails
 ```
 
@@ -160,10 +160,18 @@ Authorization: Bearer <CRON_SECRET>
 
 | Endpoint | Schedule (suggested) | What it does |
 |---|---|---|
-| `POST /api/cron/import-meetings` | Daily | Imports meetings from last 60 days, purges stale rows older than 90 days |
+| `POST /api/cron/import-meetings` | Daily | Imports all meeting types from each district's latest stored meeting date onward; polls recent meetings for official results |
 | `POST /api/cron/send-alerts` | Daily | Matches new summarized meetings against keyword alert preferences, sends emails |
 
 ---
+
+Catch-up includes meetings on the latest stored date so additional meetings on
+the same day are not missed. Future agendas do not advance that date. Districts
+without stored meetings start with the last 60 days. Catch-up runs oldest first
+and stops a district at its first import failure so later meetings cannot hide
+the gap; other districts continue. Future meetings and meetings without official
+results are saved pending, and existing complete agendas are preserved when a
+refresh is incomplete.
 
 ## Data Model
 

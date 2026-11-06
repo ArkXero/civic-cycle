@@ -184,6 +184,20 @@ export async function refreshBoardDocsMeeting(
     )
 
     const emptyAgendaWouldReplaceExisting = content.expectedItemCount === 0
+    if (
+      content.complete && emptyAgendaWouldReplaceExisting &&
+      existing.status === 'pending' && !existing.boarddocs_content_hash &&
+      !existing.boarddocs_results_seen_at
+    ) {
+      await releaseRefresh(adminClient, existing.id, token, { error: null, checkedAt })
+      return {
+        status: 'awaiting_results',
+        meetingId: existing.id,
+        contentHash: null,
+        itemCount: 0,
+        documentCount: 0,
+      }
+    }
     if (!content.complete || lostPreviouslySeenResults || emptyAgendaWouldReplaceExisting) {
       const detail = !content.complete
         ? `Partial BoardDocs fetch: ${content.itemCount}/${content.expectedItemCount} agenda items (${content.fetchErrors.join('; ')})`

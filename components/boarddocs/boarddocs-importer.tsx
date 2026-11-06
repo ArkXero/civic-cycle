@@ -215,7 +215,7 @@ export function BoardDocsImporter() {
 
       <div className="rounded-lg border border-border bg-card p-4 mb-6 text-sm text-muted-foreground">
         <p className="font-medium text-foreground">{districtMeta.boardBodyLabel}</p>
-        <p className="mt-1">{districtMeta.regularMeetingFilterDescription}</p>
+        <p className="mt-1">Automatic imports include every meeting type from this district&apos;s latest saved meeting date onward.</p>
       </div>
 
       <div className="flex gap-2 mb-6">
@@ -273,11 +273,6 @@ export function BoardDocsImporter() {
                     </div>
                   )}
                 </div>
-                {!meeting.isRegularMeeting && (
-                  <div className="mb-3 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
-                    Not matched by cron regular-meeting filter
-                  </div>
-                )}
                 <div className="flex items-center gap-4 text-xs text-muted-foreground mb-3">
                   <span className="flex items-center gap-1">
                     <Calendar className="h-3 w-3" />

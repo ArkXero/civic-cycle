@@ -8,7 +8,21 @@ on:
 jobs:
   import:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write  # needed to re-enable workflows below
     steps:
+      # GitHub disables scheduled workflows in public repos after 60 days without
+      # repository activity. Re-enabling them via the API on every run resets that timer.
+      - name: Keep scheduled workflows enabled
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for WORKFLOW in import-meetings.yml weekly-digest.yml; do
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$WORKFLOW/enable"
+            echo "Re-enabled $WORKFLOW"
+          done
+
       - name: Trigger import
         run: |
           MAX_ATTEMPTS=5

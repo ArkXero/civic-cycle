@@ -16,6 +16,7 @@ import {
   Shield,
   Sun,
   Tags,
+  Users,
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { cn } from '@/lib/utils'
@@ -34,6 +35,7 @@ const navIcons = {
   '/': Home,
   '/meetings': ListTree,
   '/calendar': CalendarDays,
+  '/members': Users,
   '/alerts': Bell,
   '/settings': Settings,
   '/admin/boarddocs': FileDown,

@@ -42,11 +42,25 @@ describe('meeting search index migration', () => {
     expect(migration).toContain('result := result || strip(part);')
   })
 
-  it('backfills existing meetings and drops the per-row GIN indexes it replaces', () => {
+  it('backfills existing meetings and keeps the per-row GIN indexes for row checks', () => {
     expect(migration).toContain('select public.refresh_meeting_search_index(m.id) from public.meetings as m;')
-    for (const index of ['agenda_items_search_idx', 'meeting_documents_search_idx', 'agenda_item_motions_search_idx']) {
-      expect(migration).toContain(`drop index if exists public.${index};`)
+    expect(migration).not.toMatch(/drop index/i)
+  })
+
+  it('confirms AND, phrase and NOT matches against individual rows', () => {
+    expect(migration).toContain("needs_row_check := q::text ~ '[&!<]';")
+    for (const table of ['agenda_items as ai', 'agenda_item_motions as mo', 'meeting_documents as md']) {
+      expect(migration).toContain(`from public.${table}`)
     }
+  })
+
+  it('serializes refreshes of a meeting before reading its rows', () => {
+    const refresh = migration.slice(
+      migration.indexOf('create or replace function public.refresh_meeting_search_index(')
+    )
+    const lock = refresh.indexOf('pg_advisory_xact_lock(')
+    expect(lock).toBeGreaterThan(-1)
+    expect(lock).toBeLessThan(refresh.indexOf('from public.agenda_items'))
   })
 
   it('keeps the search RPC read-only and cheap to rank', () => {

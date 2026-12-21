@@ -239,6 +239,15 @@ declare
   v_title text;
   v_rank tsvector;
 begin
+  -- Serialize refreshes of one meeting. Concurrent writers to different rows
+  -- of the same meeting flush at commit; without this lock each could build
+  -- the index row from a snapshot missing the other's rows, and the later
+  -- upsert would overwrite the newer content. Under READ COMMITTED every
+  -- statement below takes a fresh snapshot after the lock is granted, so it
+  -- sees the other transaction's committed rows.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('meeting_search_index:' || p_meeting_id::text, 0)
+  );
   select m.title into v_title from public.meetings as m where m.id = p_meeting_id;
   if not found then
     delete from public.meeting_search_index where meeting_id = p_meeting_id;
@@ -376,11 +385,8 @@ grant execute on function public.search_concat_bounded(tsvector[]) to service_ro
 -- Backfill every meeting.
 select public.refresh_meeting_search_index(m.id) from public.meetings as m;
 
--- The RPC no longer scans per-row vectors across all meetings, only within
--- the page's meetings (by meeting_id), so these GIN indexes are unused.
-drop index if exists public.agenda_items_search_idx;
-drop index if exists public.meeting_documents_search_idx;
-drop index if exists public.agenda_item_motions_search_idx;
+-- The per-row GIN indexes from 20261221000000_deep_search stay: the RPC uses
+-- them to confirm AND, phrase and NOT matches row by row.
 
 -- ── 3. Search RPC: match and rank per meeting, detail only for the page ─────
 
@@ -434,12 +440,19 @@ begin
   end if;
 
   -- Matching a meeting's concatenated vectors can differ from matching its
-  -- rows one at a time. A query without exclusions can only gain matches from
-  -- concatenation, so it is itself a safe prefilter; with exclusions (which
-  -- could hide a meeting whose excluded word is in another row), prefilter on
-  -- any positive term. Single terms and OR-only queries match identically, so
-  -- only AND, phrase and NOT queries need the per-row check.
-  prefilter_q := case when neg_q is null then q else pos_q end;
+  -- rows one at a time. Without exclusions or phrases, concatenation can only
+  -- add matches, so the query itself is a safe prefilter. Exclusions could
+  -- hide a meeting whose excluded word is in another row, and phrases depend
+  -- on positions, which collapse at the 16,383 limit in a long aggregate.
+  -- With exclusions, prefilter on any positive term; with phrases, on all of
+  -- their words (each phrase operator becomes AND, which ignores positions).
+  -- Single terms and OR-only queries match identically, so only AND, phrase
+  -- and NOT queries need the per-row check.
+  prefilter_q := case
+    when q::text ~ '!' then pos_q
+    when q::text ~ '<' then pg_catalog.regexp_replace(q::text, '<(-|[0-9]+)>', '&', 'g')::tsquery
+    else q
+  end;
   needs_row_check := q::text ~ '[&!<]';
 
   p_limit := least(greatest(coalesce(p_limit, 9), 1), 50);
@@ -501,21 +514,21 @@ begin
     group by e.id, e.meeting_date
   ),
   candidates as (
-    -- Checks run cheapest first and stop at the first matching row.
+    -- Confirm against rows through their GIN indexes; each set is computed
+    -- once (hashed) and only for sources that need it.
     select f.id, f.meeting_date, f.n_sources
     from flagged as f
     where f.exact_hit
        or not needs_row_check
-       or (f.agenda_pre and exists (
-             select 1 from public.agenda_items as ai
-             where ai.meeting_id = f.id and ai.search_vector @@ q))
-       or (f.motion_pre and exists (
-             select 1 from public.agenda_item_motions as mo
-             where mo.meeting_id = f.id and not mo.is_superseded and mo.search_vector @@ q))
-       or (f.document_pre and exists (
-             select 1 from public.meeting_documents as md
-             where md.meeting_id = f.id and md.extraction_status = 'extracted'
-               and md.search_vector @@ q))
+       or (f.agenda_pre and f.id in (
+             select ai.meeting_id from public.agenda_items as ai
+             where ai.search_vector @@ q))
+       or (f.motion_pre and f.id in (
+             select mo.meeting_id from public.agenda_item_motions as mo
+             where not mo.is_superseded and mo.search_vector @@ q))
+       or (f.document_pre and f.id in (
+             select md.meeting_id from public.meeting_documents as md
+             where md.extraction_status = 'extracted' and md.search_vector @@ q))
   ),
   scored as (
     select c.id,

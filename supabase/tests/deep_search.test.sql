@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(32);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -54,7 +54,10 @@ insert into public.summaries (meeting_id, summary_text, published) values
   ('d5000000-0000-4000-8000-00000000000e', 'Routine business.', true);
 insert into public.agenda_items (id, meeting_id, external_id, item_order, title, body_markdown) values
   ('d5000000-0000-4000-8000-0000000000e1', 'd5000000-0000-4000-8000-00000000000e', 'ds-e1', '1.01', 'Plinkor Grant', 'plinkor grant review closing words'),
-  ('d5000000-0000-4000-8000-0000000000e2', 'd5000000-0000-4000-8000-00000000000e', 'ds-e2', '1.02', 'Athletics Fields', 'athletics plinkor athletics');
+  ('d5000000-0000-4000-8000-0000000000e2', 'd5000000-0000-4000-8000-00000000000e', 'ds-e2', '1.02', 'Athletics Fields', 'athletics plinkor athletics'),
+  -- 17,000 distinct words: later items' positions collapse in the meeting aggregate.
+  ('d5000000-0000-4000-8000-0000000000e3', 'd5000000-0000-4000-8000-00000000000e', 'ds-e3', '1.03', 'Long Report', (select string_agg('filler' || g, ' ') from generate_series(1, 17000) as g)),
+  ('d5000000-0000-4000-8000-0000000000e4', 'd5000000-0000-4000-8000-00000000000e', 'ds-e4', '1.04', 'Late Item', 'the vorpel quandish proposal');
 
 -- The search index is rebuilt by deferred triggers, which fire at commit.
 -- This test rolls back, so flush them explicitly (also exercises the triggers).
@@ -243,6 +246,13 @@ select is(
   (select count(*)::int from public.search_meeting_content('-athletics')),
   0,
   'a query that only excludes words returns nothing'
+);
+
+select ok(
+  'd5000000-0000-4000-8000-00000000000e'::uuid in (
+    select meeting_id from public.search_meeting_content('"vorpel quandish"', p_sources => array['agenda_item'])
+  ),
+  'a phrase in an item after the aggregate position limit is still found'
 );
 
 select * from finish();

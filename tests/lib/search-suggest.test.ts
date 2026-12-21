@@ -104,6 +104,7 @@ describe('suggest', () => {
 
   it('corrects a misspelled word', () => {
     expect(texts(suggest(index, 'mentl'))[0]).toBe('mental')
+    expect(suggest(index, 'mentl').every((suggestion) => suggestion.matchLength === 0)).toBe(true)
     expect(texts(suggest(index, 'mentl health'))[0]).toBe('mental health')
   })
 
@@ -115,6 +116,14 @@ describe('suggest', () => {
 
   it('respects the limit', () => {
     expect(suggest(index, 'be', 2)).toHaveLength(2)
+  })
+
+  it('stops when a correct or corrected word has nothing longer to offer', () => {
+    const small = buildSuggestionIndex(meetings(2, ['Budget']))
+    expect(suggest(small, 'budget')).toEqual([])
+    expect(texts(suggest(small, 'budgte'))).toEqual(['budget'])
+    expect(suggest(small, 'budget review')).toEqual([])
+    expect(texts(suggest(small, 'budgte review'))).toEqual([])
   })
 
   it('works on an empty index', () => {

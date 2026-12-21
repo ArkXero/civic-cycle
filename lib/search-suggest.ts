@@ -234,6 +234,14 @@ function editDistance(a: string, b: string, cap: number): number {
  * With no match, a close spelling of the first word is offered instead.
  */
 export function suggest(index: SuggestionIndex, rawQuery: string, limit = 6): Suggestion[] {
+  return suggestFrom(index, rawQuery, limit, true)
+}
+
+/**
+ * `correct` allows one spelling correction. The retry after a correction runs
+ * with it off, so a corrected word with nothing longer to offer can't recurse.
+ */
+function suggestFrom(index: SuggestionIndex, rawQuery: string, limit: number, correct: boolean): Suggestion[] {
   const query = normalizeQuery(rawQuery)
   const trimmed = query.trim()
   if (trimmed.length < 2) return []
@@ -272,7 +280,7 @@ export function suggest(index: SuggestionIndex, rawQuery: string, limit = 6): Su
     const wordPrefix = matchWordPrefixes(index, trimmed.split(' '), limit)
     if (wordPrefix.length > 0) return wordPrefix
   }
-  if (trimmed.length < 4) return out
+  if (!correct || trimmed.length < 4) return out
 
   if (trimmed.includes(' ')) {
     // Fix each finished word ("mentl health" → "mental health") and try once more.
@@ -282,18 +290,24 @@ export function suggest(index: SuggestionIndex, rawQuery: string, limit = 6): Su
     )
     const corrected = fixed.join(' ')
     if (corrected === trimmed) return out
-    const retry = suggest(index, corrected + (query.endsWith(' ') ? ' ' : ''), limit)
+    const retry = suggestFrom(index, corrected + (query.endsWith(' ') ? ' ' : ''), limit, false)
     const exact = index.entries.some((entry) => entry.phrase === corrected)
     return (exact ? [{ text: corrected, matchLength: 0 }, ...retry] : retry)
       .map((suggestion) => ({ ...suggestion, matchLength: 0 }))
       .slice(0, limit)
   }
 
+  // A correctly spelled word with nothing longer to suggest: nothing to correct.
+  if (index.words.has(trimmed)) return out
+
   // Typo fallback, like a library catalog's "did you mean": nearest common word,
   // judged on the whole word first and then on a same-length prefix of it.
   const correction = closestWord(index, trimmed, (word) => word) ?? closestWord(index, trimmed, (word) => word.slice(0, trimmed.length))
-  if (!correction) return []
-  return [{ text: correction, matchLength: 0 }, ...suggest(index, `${correction} `, limit - 1)]
+  if (!correction || correction === trimmed) return out
+  // Nothing here is what was typed, so none of it is drawn as typed.
+  return [{ text: correction, matchLength: 0 }, ...suggestFrom(index, `${correction} `, limit, false)]
+    .map((suggestion) => ({ ...suggestion, matchLength: 0 }))
+    .slice(0, limit)
 }
 
 function closestWord(index: SuggestionIndex, typed: string, view: (word: string) => string): string | null {

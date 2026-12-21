@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { extractBalancedDivBlocks, hashBoardDocsContent, parseBoardDocsMotions } from '@/lib/boarddocs'
+import { SCHOOL_DISTRICT_IDS } from '@/lib/school-districts'
 
 function fixture(name: string) {
   return readFileSync(join(process.cwd(), 'tests/fixtures/boarddocs', name), 'utf8')
@@ -94,6 +95,42 @@ describe('BoardDocs motion parser', () => {
       voteAbstain: null,
     })
     expect(motions[1].rollCallYes).toContain('Amy Riccardi')
+  })
+
+  it('reads Prince William Yes/No roll calls', () => {
+    const [motion] = parseBoardDocsMotions(fixture('prince-william-2026-12-02-15.01-motions.html'))
+
+    expect(motion).toMatchObject({
+      outcome: 'passed',
+      mover: 'Richard M Jessie',
+      seconder: 'Loree Williams',
+      voteYes: 5,
+      voteNo: 1,
+      voteAbstain: null,
+    })
+    expect(motion.rollCallNo).toEqual(['Justin Wilk'])
+  })
+
+  it('reads Arlington "Motion Carries" roll calls', () => {
+    const [motion] = parseBoardDocsMotions(fixture('arlington-2026-07-30-1-motions.html'))
+
+    expect(motion).toMatchObject({
+      outcome: 'passed',
+      mover: 'Miranda Turner',
+      seconder: 'Bethany Zecher Sutton',
+      voteYes: 5,
+      voteNo: null,
+      voteAbstain: null,
+    })
+  })
+
+  it.each(SCHOOL_DISTRICT_IDS)('has a real %s roll call that yields vote counts', (districtId) => {
+    const fixtures = readdirSync(join(process.cwd(), 'tests/fixtures/boarddocs'))
+      .filter((name) => name.startsWith(`${districtId}-`))
+    expect(fixtures.length).toBeGreaterThan(0)
+
+    const motions = fixtures.flatMap((name) => parseBoardDocsMotions(fixture(name)))
+    expect(motions.some((motion) => (motion.voteYes ?? 0) > 0)).toBe(true)
   })
 
   it('does not count members marked not present at the vote', () => {

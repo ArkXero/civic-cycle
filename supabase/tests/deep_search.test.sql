@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(13);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -81,6 +81,14 @@ select is(
 select ok(
   (select hits->0->>'snippet' like '%<mark>%' from public.search_meeting_content('zyxquorp') limit 1),
   'snippets highlight matches'
+);
+select ok(
+  (
+    select hits->0->>'snippet' like '%<mark>zyxquorp</mark>%'
+    from public.search_meeting_content('zyxquorp')
+    where meeting_id = 'd5000000-0000-4000-8000-00000000000b'
+  ),
+  'a match deep inside a long attachment is still highlighted'
 );
 select is(
   (select array_agg(meeting_id) from public.search_meeting_content('zyxquorp', p_sources => array['document'])),

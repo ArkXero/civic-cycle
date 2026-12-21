@@ -45,7 +45,50 @@ alter table public.agenda_item_motions
 create index if not exists agenda_item_motions_search_idx
   on public.agenda_item_motions using gin (search_vector);
 
--- ── 2. Ranked, highlighted search across every layer of a meeting ───────────
+-- ── 2. Snippet window helper ────────────────────────────────────────────────
+-- ts_headline parses its whole input, which costs ~80 ms for a 60 KB
+-- attachment. Highlight only the first window that actually matches: windows
+-- overlap so a phrase that straddles a boundary still matches, and text with
+-- no matching window (e.g. a phrase split oddly) falls back to the start.
+
+create or replace function public.search_snippet_window(
+  p_text text,
+  p_query tsquery,
+  p_window integer default 3000
+)
+returns text
+language plpgsql
+stable
+parallel safe
+set search_path = ''
+as $$
+declare
+  total integer := coalesce(length(p_text), 0);
+  pos integer := 1;
+  piece text;
+begin
+  if total <= p_window then
+    return p_text;
+  end if;
+
+  while pos <= total loop
+    piece := substr(p_text, pos, p_window + 200);
+    if to_tsvector('pg_catalog.english'::regconfig, piece) @@ p_query then
+      return piece;
+    end if;
+    pos := pos + p_window;
+  end loop;
+
+  return left(p_text, p_window);
+end;
+$$;
+
+revoke all on function public.search_snippet_window(text, tsquery, integer)
+  from public, anon, authenticated;
+grant execute on function public.search_snippet_window(text, tsquery, integer)
+  to service_role;
+
+-- ── 3. Ranked, highlighted search across every layer of a meeting ───────────
 
 create or replace function public.search_meeting_content(
   p_query text,
@@ -216,7 +259,7 @@ begin
                       'url', top.url,
                       'snippet', ts_headline(
                         'pg_catalog.english'::regconfig,
-                        case top.source_type
+                        public.search_snippet_window(case top.source_type
                           when 'meeting' then (
                             select coalesce(x.title, '') || E'\n' || left(coalesce(x.transcript_text, ''), 200000)
                             from public.meetings as x where x.id = top.source_id
@@ -236,7 +279,7 @@ begin
                             select left(coalesce(x.extracted_markdown, x.title), 200000)
                             from public.meeting_documents as x where x.id = top.source_id
                           )
-                        end,
+                        end, q),
                         q,
                         headline_opts
                       )

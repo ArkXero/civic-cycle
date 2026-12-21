@@ -45,6 +45,14 @@ describe('deep search migration', () => {
     )
   })
 
+  it('highlights only a matching window of long text, via a private helper', () => {
+    expect(migration).toContain('create or replace function public.search_snippet_window(')
+    expect(migration).toContain('public.search_snippet_window(case top.source_type')
+    expect(migration).toMatch(
+      /revoke all on function public\.search_snippet_window\([^)]*\)\s+from public, anon, authenticated;/
+    )
+  })
+
   it('does not open direct table access to the deep-search sources', () => {
     expect(migration).not.toMatch(/create policy/i)
     expect(migration).not.toMatch(/grant select on/i)

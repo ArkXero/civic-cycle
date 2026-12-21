@@ -6,7 +6,6 @@ import type { SchoolDistrictId } from '@/lib/school-districts'
 import {
   getActiveTopicIdsForSlugs,
   getApprovedTopicsByMeetingIds,
-  getMeetingIdsForTopicSlugs,
 } from '@/lib/data/topics'
 import { normalizeSearchHits, type SearchSort, type SearchSourceType } from '@/lib/search-snippet'
 
@@ -85,16 +84,24 @@ export async function getMeetingList(
 ): Promise<MeetingListResult> {
   const page = Math.max(1, options.page ?? 1)
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, options.pageSize ?? DEFAULT_PAGE_SIZE))
-  const topicMeetingIds = await getMeetingIdsForTopicSlugs(supabase, options.topicSlugs ?? [])
+  const topicIds = await getActiveTopicIdsForSlugs(supabase, options.topicSlugs ?? [])
 
-  if (topicMeetingIds?.length === 0) {
+  if (topicIds?.length === 0) {
     return { meetings: [], count: 0, page, pageSize, totalPages: 0 }
   }
+
+  // Filter by topic with an inner join on meeting_topics so the database does
+  // the matching. Sending the matching meeting ids instead puts one id per
+  // meeting in the request URL, which fails once a topic covers enough meetings.
+  // The empty embed returns no columns; it only drops meetings with no match.
+  const select = topicIds
+    ? `${MEETING_LIST_SELECT}, topic_filter:meeting_topics!inner()`
+    : MEETING_LIST_SELECT
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let query = (supabase as any)
     .from('meetings')
-    .select(MEETING_LIST_SELECT, { count: 'exact' })
+    .select(select, { count: 'exact' })
     .order('meeting_date', { ascending: false })
 
   if (options.body) {
@@ -110,8 +117,8 @@ export async function getMeetingList(
       query = query.eq('status', options.statusFilter)
     }
   }
-  if (topicMeetingIds) {
-    query = query.in('id', topicMeetingIds)
+  if (topicIds) {
+    query = query.in('topic_filter.topic_id', topicIds)
   }
   if (options.dateFrom) {
     query = query.gte('meeting_date', options.dateFrom)

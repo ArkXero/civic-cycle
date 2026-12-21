@@ -94,6 +94,41 @@ describe('searchMeetings', () => {
     expect(client.rpc.mock.calls[0][1].p_topic_ids).toEqual(['topic-1'])
   })
 
+  it('keeps the total count when the requested page is past the end', async () => {
+    const client = makeClient([])
+    client.rpc
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({
+        data: [{ meeting_id: M1, score: 1, hit_count: 1, total_count: 12, hits: [] }],
+        error: null,
+      })
+
+    const result = await searchMeetings(client, { query: 'budget', page: 9, pageSize: 5 })
+
+    expect(result).toMatchObject({ meetings: [], count: 12, totalPages: 3, page: 9 })
+    expect(client.rpc).toHaveBeenLastCalledWith(
+      'search_meeting_content',
+      expect.objectContaining({ p_limit: 1, p_offset: 0 })
+    )
+  })
+
+  it('does not probe for a total when the first page is empty', async () => {
+    const client = makeClient([])
+    const result = await searchMeetings(client, { query: 'zzz' })
+
+    expect(result).toMatchObject({ meetings: [], count: 0, totalPages: 0 })
+    expect(client.rpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('surfaces errors from the out-of-range count probe', async () => {
+    const client = makeClient([])
+    client.rpc
+      .mockResolvedValueOnce({ data: [], error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('probe failed') })
+
+    await expect(searchMeetings(client, { query: 'budget', page: 4 })).rejects.toThrow('probe failed')
+  })
+
   it('surfaces RPC errors', async () => {
     const client = makeClient(null)
     client.rpc.mockResolvedValue({ data: null, error: new Error('boom') })

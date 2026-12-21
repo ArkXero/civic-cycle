@@ -35,6 +35,8 @@ describe('deep search migration', () => {
     expect(migration).toContain('websearch_to_tsquery')
     expect(migration).toContain('not mo.is_superseded')
     expect(migration).toContain("md.extraction_status = 'extracted'")
+    // Attachment snippets include the title, which is part of the indexed vector.
+    expect(migration).toContain("select x.title || E'\\n' || left(coalesce(x.extracted_markdown, ''), 200000)")
   })
 
   it('bounds page size and grants execute only to API roles', () => {

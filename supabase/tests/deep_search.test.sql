@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(14);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -22,7 +22,7 @@ insert into public.agenda_items (id, meeting_id, external_id, item_order, title,
 
 insert into public.meeting_documents (meeting_id, agenda_item_id, external_file_id, title, source_url, extracted_markdown, extraction_status) values
   ('d5000000-0000-4000-8000-00000000000b', 'd5000000-0000-4000-8000-0000000000b1', 'ds-file-b',
-   'Roof.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/roof.pdf',
+   'Roof Qwvplex Report.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/roof.pdf',
    repeat('lorem ipsum ', 2000) || ' capital zyxquorp reserve', 'extracted'),
   ('d5000000-0000-4000-8000-00000000000c', 'd5000000-0000-4000-8000-0000000000c1', 'ds-file-c',
    'Hidden.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/hidden.pdf',
@@ -89,6 +89,10 @@ select ok(
     where meeting_id = 'd5000000-0000-4000-8000-00000000000b'
   ),
   'a match deep inside a long attachment is still highlighted'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>Qwvplex</mark>%' from public.search_meeting_content('qwvplex')),
+  'an attachment matched only by its title shows the title match in its snippet'
 );
 select is(
   (select array_agg(meeting_id) from public.search_meeting_content('zyxquorp', p_sources => array['document'])),

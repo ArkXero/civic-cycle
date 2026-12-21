@@ -176,20 +176,32 @@ export async function searchMeetings(
   const topicIds = await getActiveTopicIdsForSlugs(supabase, options.topicSlugs ?? [])
   if (topicIds?.length === 0) return empty
 
-  const { data: hitRows, error: searchError } = await supabase.rpc('search_meeting_content', {
-    p_query: options.query,
-    p_district_id: options.districtId ?? null,
-    p_body: options.body ?? null,
-    p_topic_ids: topicIds,
-    p_sources: options.sources ?? null,
-    p_sort: options.sort ?? 'relevance',
-    p_limit: pageSize,
-    p_offset: (page - 1) * pageSize,
-  })
+  const runSearch = (limit: number, offset: number) =>
+    supabase.rpc('search_meeting_content', {
+      p_query: options.query,
+      p_district_id: options.districtId ?? null,
+      p_body: options.body ?? null,
+      p_topic_ids: topicIds,
+      p_sources: options.sources ?? null,
+      p_sort: options.sort ?? 'relevance',
+      p_limit: limit,
+      p_offset: offset,
+    })
+
+  const { data: hitRows, error: searchError } = await runSearch(pageSize, (page - 1) * pageSize)
   if (searchError) throw searchError
 
   const ranked = hitRows ?? []
-  if (ranked.length === 0) return empty
+  if (ranked.length === 0) {
+    if (page === 1) return empty
+
+    // Past the last page the RPC returns no rows, and with them no total.
+    // Probe the first row so pagination metadata stays correct.
+    const { data: probe, error: probeError } = await runSearch(1, 0)
+    if (probeError) throw probeError
+    const total = Number(probe?.[0]?.total_count ?? 0)
+    return { ...empty, count: total, totalPages: Math.ceil(total / pageSize) }
+  }
   const count = Number(ranked[0].total_count)
 
   const ids = ranked.map((row) => row.meeting_id)

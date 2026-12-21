@@ -276,7 +276,9 @@ begin
                             from public.agenda_item_motions as x where x.id = top.source_id
                           )
                           when 'document' then (
-                            select left(coalesce(x.extracted_markdown, x.title), 200000)
+                            -- Title first, matching the indexed vector, so a
+                            -- title-only match still yields a highlighted snippet.
+                            select x.title || E'\n' || left(coalesce(x.extracted_markdown, ''), 200000)
                             from public.meeting_documents as x where x.id = top.source_id
                           )
                         end, q),

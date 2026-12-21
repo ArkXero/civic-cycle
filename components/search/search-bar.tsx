@@ -6,6 +6,7 @@ import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { AMBER_CTA } from '@/components/record/accent'
+import { rememberSearch } from '@/hooks/use-recent-searches'
 
 interface SearchBarProps {
   initialQuery?: string
@@ -21,11 +22,20 @@ export function SearchBar({
   districtId,
 }: SearchBarProps) {
   const [query, setQuery] = useState(initialQuery)
+  const [syncedQuery, setSyncedQuery] = useState(initialQuery)
   const router = useRouter()
+
+  // Navigating /search?q=budget → ?q=budget overview (from the ⌘K menu, say) keeps
+  // this component mounted, so follow the URL's query when it changes.
+  if (initialQuery !== syncedQuery) {
+    setSyncedQuery(initialQuery)
+    setQuery(initialQuery)
+  }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (query.trim()) {
+      rememberSearch(query.trim())
       const params = new URLSearchParams({ q: query.trim() })
       if (districtId) params.set('districtId', districtId)
       router.push(`/search?${params.toString()}`)

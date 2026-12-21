@@ -39,7 +39,13 @@ describe('meeting search index migration', () => {
 
   it('stays under the tsvector size limit instead of failing writes', () => {
     expect(migration).toContain('exception when program_limit_exceeded then')
-    expect(migration).toContain('result := result || strip(part);')
+    expect(migration).toContain('vec := vec || strip(part);')
+    // Sources with omitted rows are flagged and checked row by row instead.
+    expect(migration).toContain('complete := false;')
+    for (const source of ['agenda', 'motion', 'document']) {
+      expect(migration).toContain(`${source}_complete boolean not null default true`)
+      expect(migration).toContain(`not x.${source}_complete or x.${source}_vector @@ prefilter_q`)
+    }
   })
 
   it('backfills existing meetings and keeps the per-row GIN indexes for row checks', () => {

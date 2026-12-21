@@ -288,7 +288,10 @@ begin
                       'snippet', public.search_snippet(
                         case top.source_type
                           when 'meeting' then (
-                            select coalesce(x.title, '') || E'\n' || left(coalesce(x.transcript_text, ''), 200000)
+                            -- Not truncated: meetings.search_vector indexes the
+                            -- whole transcript, and search_snippet scans window
+                            -- by window, stopping at the first match.
+                            select coalesce(x.title, '') || E'\n' || coalesce(x.transcript_text, '')
                             from public.meetings as x where x.id = top.source_id
                           )
                           when 'summary' then (

@@ -25,6 +25,9 @@ describe('deep search migration', () => {
   it('truncates large text before building tsvectors', () => {
     expect(migration).toContain("left(coalesce(extracted_markdown, ''), 200000)")
     expect(migration).toContain("left(coalesce(body_markdown, ''), 200000)")
+    // The meeting vector covers the full transcript, so its snippet input must too.
+    expect(migration).toContain("select coalesce(x.title, '') || E'\\n' || coalesce(x.transcript_text, '')")
+    expect(migration).not.toContain('left(coalesce(x.transcript_text')
   })
 
   it('exposes the RPC safely: definer rights, pinned search_path, published summaries only', () => {

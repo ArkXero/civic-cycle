@@ -61,7 +61,7 @@ describe('meeting ingestion', () => {
       vote_yes: null,
       vote_no: null,
       vote_abstain: null,
-      parser_version: 'boarddocs-motion-v2',
+      parser_version: 'boarddocs-motion-v3',
     })
   })
 })

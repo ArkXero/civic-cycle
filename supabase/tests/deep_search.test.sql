@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(16);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -26,7 +26,11 @@ insert into public.meeting_documents (meeting_id, agenda_item_id, external_file_
    repeat('lorem ipsum ', 2000) || ' capital zyxquorp reserve', 'extracted'),
   ('d5000000-0000-4000-8000-00000000000c', 'd5000000-0000-4000-8000-0000000000c1', 'ds-file-c',
    'Hidden.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/hidden.pdf',
-   'secret zyxquorp numbers', 'extracted');
+   'secret zyxquorp numbers', 'extracted'),
+  -- Two query terms far apart, neither in the first window.
+  ('d5000000-0000-4000-8000-00000000000b', 'd5000000-0000-4000-8000-0000000000b1', 'ds-file-b2',
+   'Appendix.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/appendix.pdf',
+   repeat('filler words here ', 400) || ' alphaterm ' || repeat('more filler text ', 400) || ' betaterm', 'extracted');
 
 insert into public.agenda_item_motions (
   meeting_id, agenda_item_id, source_ordinal, content_hash, raw_html, raw_motion_text,
@@ -36,6 +40,8 @@ insert into public.agenda_item_motions (
   repeat('a', 64), '<p>m</p>', 'Motion to adopt the zyxquorp budget',
   'Motion to adopt the zyxquorp budget', 'main', 'passed', 10, 2, 'test'
 );
+update public.agenda_item_motions set mover = 'Ms. Plorvane', seconder = 'Mr. Quintaro'
+ where agenda_item_id = 'd5000000-0000-4000-8000-0000000000a1';
 
 select ok(
   has_function_privilege('anon', 'public.search_meeting_content(text,text,text,uuid[],text[],text,integer,integer)', 'execute'),
@@ -93,6 +99,14 @@ select ok(
 select ok(
   (select hits->0->>'snippet' like '%<mark>Qwvplex</mark>%' from public.search_meeting_content('qwvplex')),
   'an attachment matched only by its title shows the title match in its snippet'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>alphaterm</mark>%' from public.search_meeting_content('alphaterm betaterm')),
+  'query terms far apart in a long attachment still yield a highlighted snippet'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>Plorvane</mark>%' from public.search_meeting_content('plorvane')),
+  'a motion matched only by its mover shows the name in its snippet'
 );
 select is(
   (select array_agg(meeting_id) from public.search_meeting_content('zyxquorp', p_sources => array['document'])),

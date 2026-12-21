@@ -47,12 +47,20 @@ describe('deep search migration', () => {
     )
   })
 
-  it('highlights only a matching window of long text, via a private helper', () => {
-    expect(migration).toContain('create or replace function public.search_snippet_window(')
-    expect(migration).toContain('public.search_snippet_window(case top.source_type')
+  it('builds snippets through a private helper that windows long text', () => {
+    expect(migration).toContain('create or replace function public.search_snippet(')
+    expect(migration).toContain("'snippet', public.search_snippet(")
+    // Falls back to a window with any positive term, highlighted with an OR query.
+    expect(migration).toContain('chosen := coalesce(chosen, first_any, left(p_text, p_window));')
+    expect(migration).toContain("ts_headline('pg_catalog.english'::regconfig, chosen, any_term, p_options)")
     expect(migration).toMatch(
-      /revoke all on function public\.search_snippet_window\([^)]*\)\s+from public, anon, authenticated;/
+      /revoke all on function public\.search_snippet\([^)]*\)\s+from public, anon, authenticated;/
     )
+  })
+
+  it('shows every indexed field in snippets', () => {
+    expect(migration).toContain("coalesce(E'\\nMoved by ' || x.mover, '')")
+    expect(migration).toContain("coalesce(E'\\nSeconded by ' || x.seconder, '')")
   })
 
   it('does not open direct table access to the deep-search sources', () => {

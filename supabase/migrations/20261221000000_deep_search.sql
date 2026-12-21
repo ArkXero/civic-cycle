@@ -45,15 +45,22 @@ alter table public.agenda_item_motions
 create index if not exists agenda_item_motions_search_idx
   on public.agenda_item_motions using gin (search_vector);
 
--- ── 2. Snippet window helper ────────────────────────────────────────────────
+-- ── 2. Snippet helper ───────────────────────────────────────────────────────
 -- ts_headline parses its whole input, which costs ~80 ms for a 60 KB
--- attachment. Highlight only the first window that actually matches: windows
--- overlap so a phrase that straddles a boundary still matches, and text with
--- no matching window (e.g. a phrase split oddly) falls back to the start.
+-- attachment, so long text is highlighted one window at a time:
+--   1. the first window matching the whole query (windows overlap so a
+--      phrase straddling a boundary still matches);
+--   2. otherwise the first window containing any positive (non-excluded)
+--      query term, e.g. when the terms of `budget reserve` sit far apart;
+--   3. otherwise the start of the text.
+-- ts_headline only highlights text that satisfies the query it is given, so
+-- a window that does not match the whole query is highlighted with the OR of
+-- its positive terms instead.
 
-create or replace function public.search_snippet_window(
+create or replace function public.search_snippet(
   p_text text,
   p_query tsquery,
+  p_options text,
   p_window integer default 3000
 )
 returns text
@@ -66,26 +73,47 @@ declare
   total integer := coalesce(length(p_text), 0);
   pos integer := 1;
   piece text;
+  piece_vector tsvector;
+  any_term tsquery;
+  chosen text;
+  first_any text;
 begin
+  -- OR of the query's positive lexemes. tsquery text quotes each lexeme
+  -- (doubling embedded quotes) and prefixes excluded ones with "!".
+  select string_agg(quote_literal(replace(m[2], '''''', '''')), ' | ')::tsquery
+    into any_term
+    from regexp_matches(p_query::text, '(!?)''((?:[^'']|'''')+)''', 'g') as m
+   where m[1] = '';
+
   if total <= p_window then
-    return p_text;
+    chosen := p_text;
+  else
+    while pos <= total loop
+      piece := substr(p_text, pos, p_window + 200);
+      piece_vector := to_tsvector('pg_catalog.english'::regconfig, piece);
+      if piece_vector @@ p_query then
+        chosen := piece;
+        exit;
+      end if;
+      if first_any is null and any_term is not null and piece_vector @@ any_term then
+        first_any := piece;
+      end if;
+      pos := pos + p_window;
+    end loop;
+    chosen := coalesce(chosen, first_any, left(p_text, p_window));
   end if;
 
-  while pos <= total loop
-    piece := substr(p_text, pos, p_window + 200);
-    if to_tsvector('pg_catalog.english'::regconfig, piece) @@ p_query then
-      return piece;
-    end if;
-    pos := pos + p_window;
-  end loop;
-
-  return left(p_text, p_window);
+  if any_term is not null
+     and not (to_tsvector('pg_catalog.english'::regconfig, coalesce(chosen, '')) @@ p_query) then
+    return ts_headline('pg_catalog.english'::regconfig, chosen, any_term, p_options);
+  end if;
+  return ts_headline('pg_catalog.english'::regconfig, chosen, p_query, p_options);
 end;
 $$;
 
-revoke all on function public.search_snippet_window(text, tsquery, integer)
+revoke all on function public.search_snippet(text, tsquery, text, integer)
   from public, anon, authenticated;
-grant execute on function public.search_snippet_window(text, tsquery, integer)
+grant execute on function public.search_snippet(text, tsquery, text, integer)
   to service_role;
 
 -- ── 3. Ranked, highlighted search across every layer of a meeting ───────────
@@ -257,9 +285,8 @@ begin
                       'label', top.label,
                       'item_order', top.item_order,
                       'url', top.url,
-                      'snippet', ts_headline(
-                        'pg_catalog.english'::regconfig,
-                        public.search_snippet_window(case top.source_type
+                      'snippet', public.search_snippet(
+                        case top.source_type
                           when 'meeting' then (
                             select coalesce(x.title, '') || E'\n' || left(coalesce(x.transcript_text, ''), 200000)
                             from public.meetings as x where x.id = top.source_id
@@ -272,7 +299,11 @@ begin
                             from public.agenda_items as x where x.id = top.source_id
                           )
                           when 'motion' then (
+                            -- Mover and seconder are indexed, so show them too:
+                            -- normalized text drops the "Motion by" line.
                             select x.normalized_motion_text
+                              || coalesce(E'\nMoved by ' || x.mover, '')
+                              || coalesce(E'\nSeconded by ' || x.seconder, '')
                             from public.agenda_item_motions as x where x.id = top.source_id
                           )
                           when 'document' then (
@@ -281,7 +312,7 @@ begin
                             select x.title || E'\n' || left(coalesce(x.extracted_markdown, ''), 200000)
                             from public.meeting_documents as x where x.id = top.source_id
                           )
-                        end, q),
+                        end,
                         q,
                         headline_opts
                       )

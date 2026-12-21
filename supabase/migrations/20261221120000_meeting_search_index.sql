@@ -448,7 +448,11 @@ begin
   -- their words (each phrase operator becomes AND, which ignores positions).
   -- Single terms and OR-only queries match identically, so only AND, phrase
   -- and NOT queries need the per-row check.
+  -- A query an empty row satisfies (an OR branch that is only an exclusion,
+  -- e.g. 'budget OR -athletics') can match rows with no positive term, so no
+  -- aggregate prefilter is safe: check every row (null prefilter).
   prefilter_q := case
+    when ''::tsvector @@ q then null
     when q::text ~ '!' then pos_q
     when q::text ~ '<' then pg_catalog.regexp_replace(q::text, '<(-|[0-9]+)>', '&', 'g')::tsquery
     else q
@@ -494,13 +498,13 @@ begin
     where (p_sources is null or 'summary' = any (p_sources)) and s.search_vector @@ q
     union all
     select x.meeting_id, 3 from public.meeting_search_index as x
-    where (p_sources is null or 'agenda_item' = any (p_sources)) and x.agenda_vector @@ prefilter_q
+    where (p_sources is null or 'agenda_item' = any (p_sources)) and (prefilter_q is null or x.agenda_vector @@ prefilter_q)
     union all
     select x.meeting_id, 4 from public.meeting_search_index as x
-    where (p_sources is null or 'motion' = any (p_sources)) and x.motion_vector @@ prefilter_q
+    where (p_sources is null or 'motion' = any (p_sources)) and (prefilter_q is null or x.motion_vector @@ prefilter_q)
     union all
     select x.meeting_id, 5 from public.meeting_search_index as x
-    where (p_sources is null or 'document' = any (p_sources)) and x.document_vector @@ prefilter_q
+    where (p_sources is null or 'document' = any (p_sources)) and (prefilter_q is null or x.document_vector @@ prefilter_q)
   ),
   flagged as (
     select e.id, e.meeting_date,

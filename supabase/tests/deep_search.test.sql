@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(33);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -253,6 +253,13 @@ select ok(
     select meeting_id from public.search_meeting_content('"vorpel quandish"', p_sources => array['agenda_item'])
   ),
   'a phrase in an item after the aggregate position limit is still found'
+);
+
+select ok(
+  'd5000000-0000-4000-8000-00000000000e'::uuid in (
+    select meeting_id from public.search_meeting_content('zzqnope or -athletics', p_sources => array['agenda_item'])
+  ),
+  'an OR branch that only excludes a word matches rows without any positive term'
 );
 
 select * from finish();

@@ -5,3 +5,33 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    # A dependency joins the first group it matches. Major updates outside the
+    # motion group are left ungrouped so each one arrives as its own PR.
+    groups:
+      # motion and framer-motion are the same library; always move them together.
+      motion:
+        patterns:
+          - motion
+          - framer-motion
+      radix:
+        patterns:
+          - "@radix-ui/*"
+          - radix-ui
+        update-types:
+          - minor
+          - patch
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"

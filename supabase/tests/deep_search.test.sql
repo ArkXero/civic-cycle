@@ -1,0 +1,145 @@
+begin;
+select plan(18);
+
+-- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
+-- attachment; C is summarized but unpublished; D is still pending.
+insert into public.meetings (id, title, body, meeting_date, status, source_url) values
+  ('d5000000-0000-4000-8000-00000000000a', 'Deep Search Regular Meeting', 'FCPS School Board', '2026-11-01', 'summarized', 'https://example.test/ds-a'),
+  ('d5000000-0000-4000-8000-00000000000b', 'Deep Search Work Session', 'FCPS School Board', '2026-12-01', 'summarized', 'https://example.test/ds-b'),
+  ('d5000000-0000-4000-8000-00000000000c', 'Deep Search Unpublished', 'FCPS School Board', '2026-12-05', 'summarized', 'https://example.test/ds-c'),
+  ('d5000000-0000-4000-8000-00000000000d', 'Deep Search Pending', 'FCPS School Board', '2026-12-06', 'pending', 'https://example.test/ds-d');
+
+insert into public.summaries (meeting_id, summary_text, published) values
+  ('d5000000-0000-4000-8000-00000000000a', 'The board discussed bell schedules.', true),
+  ('d5000000-0000-4000-8000-00000000000b', 'Facilities update.', true),
+  ('d5000000-0000-4000-8000-00000000000c', 'Hidden.', false);
+
+insert into public.agenda_items (id, meeting_id, external_id, item_order, title, body_markdown) values
+  ('d5000000-0000-4000-8000-0000000000a1', 'd5000000-0000-4000-8000-00000000000a', 'ds-a1', '7.04', 'Zyxquorp Budget Adoption', 'Adopt the zyxquorp budget.'),
+  ('d5000000-0000-4000-8000-0000000000b1', 'd5000000-0000-4000-8000-00000000000b', 'ds-b1', '3.01', 'Facilities', 'Roof repair'),
+  ('d5000000-0000-4000-8000-0000000000c1', 'd5000000-0000-4000-8000-00000000000c', 'ds-c1', '1.01', 'Hidden item', 'x'),
+  ('d5000000-0000-4000-8000-0000000000d1', 'd5000000-0000-4000-8000-00000000000d', 'ds-d1', '1.01', 'Zyxquorp pending item', 'x');
+
+insert into public.meeting_documents (meeting_id, agenda_item_id, external_file_id, title, source_url, extracted_markdown, extraction_status) values
+  ('d5000000-0000-4000-8000-00000000000b', 'd5000000-0000-4000-8000-0000000000b1', 'ds-file-b',
+   'Roof Qwvplex Report.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/roof.pdf',
+   repeat('lorem ipsum ', 2000) || ' capital zyxquorp reserve', 'extracted'),
+  ('d5000000-0000-4000-8000-00000000000c', 'd5000000-0000-4000-8000-0000000000c1', 'ds-file-c',
+   'Hidden.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/hidden.pdf',
+   'secret zyxquorp numbers', 'extracted'),
+  -- Two query terms far apart, neither in the first window.
+  ('d5000000-0000-4000-8000-00000000000b', 'd5000000-0000-4000-8000-0000000000b1', 'ds-file-b2',
+   'Appendix.pdf', 'https://go.boarddocs.com/va/fcps/Board.nsf/pfiles/x/$file/appendix.pdf',
+   repeat('filler words here ', 400) || ' alphaterm ' || repeat('more filler text ', 400) || ' betaterm', 'extracted');
+
+insert into public.agenda_item_motions (
+  meeting_id, agenda_item_id, source_ordinal, content_hash, raw_html, raw_motion_text,
+  normalized_motion_text, motion_type, outcome, vote_yes, vote_no, parser_version
+) values (
+  'd5000000-0000-4000-8000-00000000000a', 'd5000000-0000-4000-8000-0000000000a1', 0,
+  repeat('a', 64), '<p>m</p>', 'Motion to adopt the zyxquorp budget',
+  'Motion to adopt the zyxquorp budget', 'main', 'passed', 10, 2, 'test'
+);
+update public.summaries set topics = array['Snorvex Planning']
+ where meeting_id = 'd5000000-0000-4000-8000-00000000000b';
+update public.meetings set transcript_text = repeat('opening remarks ', 13000) || ' lateterm closing'
+ where id = 'd5000000-0000-4000-8000-00000000000a';
+update public.agenda_item_motions set mover = 'Ms. Plorvane', seconder = 'Mr. Quintaro'
+ where agenda_item_id = 'd5000000-0000-4000-8000-0000000000a1';
+
+select ok(
+  has_function_privilege('anon', 'public.search_meeting_content(text,text,text,uuid[],text[],text,integer,integer)', 'execute'),
+  'anon can execute search_meeting_content'
+);
+select ok(
+  not has_table_privilege('anon', 'public.meeting_documents', 'select'),
+  'anon still cannot read attachments directly'
+);
+
+select is(
+  (select count(*)::int from public.search_meeting_content('zyxquorp')),
+  2,
+  'only published, summarized meetings are returned'
+);
+select ok(
+  not exists (
+    select 1 from public.search_meeting_content('zyxquorp')
+    where meeting_id in ('d5000000-0000-4000-8000-00000000000c', 'd5000000-0000-4000-8000-00000000000d')
+  ),
+  'unpublished and pending meetings never leak through agenda or attachment hits'
+);
+select is(
+  (select meeting_id from public.search_meeting_content('zyxquorp') limit 1),
+  'd5000000-0000-4000-8000-00000000000a'::uuid,
+  'an agenda/motion match ranks above an attachment-only match'
+);
+select is(
+  (select meeting_id from public.search_meeting_content('zyxquorp', p_sort => 'date') limit 1),
+  'd5000000-0000-4000-8000-00000000000b'::uuid,
+  'date sort puts the newest meeting first'
+);
+select is(
+  (select total_count from public.search_meeting_content('zyxquorp', p_limit => 1) limit 1),
+  2::bigint,
+  'total_count reflects all matches, not just the page'
+);
+select is(
+  (select hit_count from public.search_meeting_content('zyxquorp') where meeting_id = 'd5000000-0000-4000-8000-00000000000a'),
+  2,
+  'agenda item and motion both count as hits'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>%' from public.search_meeting_content('zyxquorp') limit 1),
+  'snippets highlight matches'
+);
+select ok(
+  (
+    select hits->0->>'snippet' like '%<mark>zyxquorp</mark>%'
+    from public.search_meeting_content('zyxquorp')
+    where meeting_id = 'd5000000-0000-4000-8000-00000000000b'
+  ),
+  'a match deep inside a long attachment is still highlighted'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>Qwvplex</mark>%' from public.search_meeting_content('qwvplex')),
+  'an attachment matched only by its title shows the title match in its snippet'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>alphaterm</mark>%' from public.search_meeting_content('alphaterm betaterm')),
+  'query terms far apart in a long attachment still yield a highlighted snippet'
+);
+select ok(
+  (
+    select bool_or(hit->>'snippet' like '%<mark>lateterm</mark>%')
+    from public.search_meeting_content('lateterm', p_sources => array['meeting']),
+         jsonb_array_elements(hits) as hit
+  ),
+  'a transcript match past 200,000 characters is still highlighted'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>Snorvex</mark>%'
+     from public.search_meeting_content('snorvex', p_sources => array['summary'])),
+  'a summary matched only by a topic label shows the topic in its snippet'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>Plorvane</mark>%' from public.search_meeting_content('plorvane')),
+  'a motion matched only by its mover shows the name in its snippet'
+);
+select is(
+  (select array_agg(meeting_id) from public.search_meeting_content('zyxquorp', p_sources => array['document'])),
+  array['d5000000-0000-4000-8000-00000000000b'::uuid],
+  'source filter limits matching to attachments'
+);
+select is(
+  (select count(*)::int from public.search_meeting_content('"zyxquorp budget" -adopt')),
+  0,
+  'websearch syntax supports phrases and exclusions'
+);
+select is(
+  (select count(*)::int from public.search_meeting_content('the and of')),
+  0,
+  'stop-word-only queries return nothing'
+);
+
+select * from finish();
+rollback;

@@ -2,10 +2,10 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import { SearchResults } from '@/components/search/search-results'
-import type { MeetingWithSummary } from '@/types'
+import type { SearchResultMeeting } from '@/types'
 
 interface SearchResultsClientProps {
-  initialResults: MeetingWithSummary[]
+  initialResults: SearchResultMeeting[]
   initialQuery: string
   initialPage: number
   initialTotalPages: number

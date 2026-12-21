@@ -714,6 +714,25 @@ export type Database = {
         Args: { target_meeting_id: string; new_assignments: Json }
         Returns: number
       }
+      search_meeting_content: {
+        Args: {
+          p_query: string
+          p_district_id?: string | null
+          p_body?: string | null
+          p_topic_ids?: string[] | null
+          p_sources?: string[] | null
+          p_sort?: string
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: {
+          meeting_id: string
+          score: number
+          hit_count: number
+          total_count: number
+          hits: Json
+        }[]
+      }
       refresh_meeting_topics: {
         Args: { target_meeting_id: string }
         Returns: undefined

@@ -1,9 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
-import type { MeetingWithSummary } from '@/types'
+import type { MeetingWithSummary, SearchResultMeeting } from '@/types'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@/lib/constants'
 import type { SchoolDistrictId } from '@/lib/school-districts'
-import { getApprovedTopicsByMeetingIds, getMeetingIdsForTopicSlugs } from '@/lib/data/topics'
+import {
+  getActiveTopicIdsForSlugs,
+  getApprovedTopicsByMeetingIds,
+  getMeetingIdsForTopicSlugs,
+} from '@/lib/data/topics'
+import { normalizeSearchHits, type SearchSort, type SearchSourceType } from '@/lib/search-snippet'
 
 type DBClient = SupabaseClient<Database>
 
@@ -142,90 +147,94 @@ export interface SearchOptions {
   body?: string
   districtId?: SchoolDistrictId
   topicSlugs?: string[]
+  sources?: SearchSourceType[]
+  sort?: SearchSort
 }
 
+export interface SearchResult {
+  meetings: SearchResultMeeting[]
+  count: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
+/**
+ * Ranked full-text search across meeting titles and transcripts, summaries,
+ * agenda items, official motions and extracted attachments. Ranking,
+ * filtering, pagination and highlighting happen in the
+ * search_meeting_content RPC; this hydrates the page of meetings it returns.
+ */
 export async function searchMeetings(
   supabase: DBClient,
   options: SearchOptions
-): Promise<MeetingListResult> {
+): Promise<SearchResult> {
   const page = Math.max(1, options.page ?? 1)
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, options.pageSize ?? DEFAULT_PAGE_SIZE))
-  const from = (page - 1) * pageSize
-  const topicMeetingIds = await getMeetingIdsForTopicSlugs(supabase, options.topicSlugs ?? [])
+  const empty: SearchResult = { meetings: [], count: 0, page, pageSize, totalPages: 0 }
 
-  if (topicMeetingIds?.length === 0) {
-    return { meetings: [], count: 0, page, pageSize, totalPages: 0 }
+  const topicIds = await getActiveTopicIdsForSlugs(supabase, options.topicSlugs ?? [])
+  if (topicIds?.length === 0) return empty
+
+  const runSearch = (limit: number, offset: number) =>
+    supabase.rpc('search_meeting_content', {
+      p_query: options.query,
+      p_district_id: options.districtId ?? null,
+      p_body: options.body ?? null,
+      p_topic_ids: topicIds,
+      p_sources: options.sources ?? null,
+      p_sort: options.sort ?? 'relevance',
+      p_limit: limit,
+      p_offset: offset,
+    })
+
+  const { data: hitRows, error: searchError } = await runSearch(pageSize, (page - 1) * pageSize)
+  if (searchError) throw searchError
+
+  const ranked = hitRows ?? []
+  if (ranked.length === 0) {
+    if (page === 1) return empty
+
+    // Past the last page the RPC returns no rows, and with them no total.
+    // Probe the first row so pagination metadata stays correct.
+    const { data: probe, error: probeError } = await runSearch(1, 0)
+    if (probeError) throw probeError
+    const total = Number(probe?.[0]?.total_count ?? 0)
+    return { ...empty, count: total, totalPages: Math.ceil(total / pageSize) }
   }
+  const count = Number(ranked[0].total_count)
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = supabase as any
-
-  let meetingHitQuery = db.from('meetings')
-    .select('id')
-    .eq('status', 'summarized')
-
-  if (options.districtId) {
-    meetingHitQuery = meetingHitQuery.eq('district_id', options.districtId)
-  }
-  if (topicMeetingIds) {
-    meetingHitQuery = meetingHitQuery.in('id', topicMeetingIds)
-  }
-
-  // FTS on summaries and meetings in parallel — returns only IDs (tiny payloads)
-  const [summaryHits, meetingHits] = await Promise.all([
-    db.from('summaries')
-      .select('meeting_id')
-      .textSearch('search_vector', options.query, { type: 'plain', config: 'english' })
-      .limit(500),
-    meetingHitQuery
-      .textSearch('search_vector', options.query, { type: 'plain', config: 'english' })
-      .limit(500),
-  ])
-
-  const allMatchIds = [
-    ...new Set([
-      ...((summaryHits.data ?? []) as { meeting_id: string }[]).map((s) => s.meeting_id),
-      ...((meetingHits.data ?? []) as { id: string }[]).map((m) => m.id),
-    ]),
-  ]
-
-  if (allMatchIds.length === 0) {
-    return { meetings: [], count: 0, page, pageSize, totalPages: 0 }
-  }
-
-  // Paginated fetch of full meeting+summary data by the merged ID set
-  let fetchQuery = db
+  const ids = ranked.map((row) => row.meeting_id)
+  const { data, error } = await supabase
     .from('meetings')
-    .select(MEETING_LIST_SELECT, { count: 'exact' })
-    .eq('status', 'summarized')
-    .in('id', allMatchIds)
-    .order('meeting_date', { ascending: false })
-    .range(from, from + pageSize - 1)
-
-  if (options.body) {
-    fetchQuery = fetchQuery.eq('body', options.body)
-  }
-  if (options.districtId) {
-    fetchQuery = fetchQuery.eq('district_id', options.districtId)
-  }
-  if (topicMeetingIds) {
-    fetchQuery = fetchQuery.in('id', topicMeetingIds)
-  }
-
-  const { data, error, count } = await fetchQuery
+    .select(MEETING_LIST_SELECT)
+    .in('id', ids)
   if (error) throw error
-  const rows = dedupeMeetingsBySourceUrl(data ?? []) as Record<string, unknown>[]
-  const topicsByMeeting = await getApprovedTopicsByMeetingIds(
-    supabase,
-    rows.map((row) => row.id as string)
+
+  const rowsById = new Map(
+    ((data ?? []) as Record<string, unknown>[]).map((row) => [row.id as string, row])
   )
+  const topicsByMeeting = await getApprovedTopicsByMeetingIds(supabase, ids)
+
+  // Keep the RPC's ranking order.
+  const meetings: SearchResultMeeting[] = []
+  for (const hitRow of ranked) {
+    const row = rowsById.get(hitRow.meeting_id)
+    if (!row) continue
+    meetings.push({
+      ...flattenSummary(row, topicsByMeeting.get(hitRow.meeting_id) ?? []),
+      score: hitRow.score,
+      hitCount: hitRow.hit_count,
+      hits: normalizeSearchHits(hitRow.hits),
+    })
+  }
 
   return {
-    meetings: rows.map((row) => flattenSummary(row, topicsByMeeting.get(row.id as string) ?? [])),
-    count: count ?? 0,
+    meetings,
+    count,
     page,
     pageSize,
-    totalPages: Math.ceil((count ?? 0) / pageSize),
+    totalPages: Math.ceil(count / pageSize),
   }
 }
 

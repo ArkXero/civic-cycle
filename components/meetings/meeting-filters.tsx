@@ -27,12 +27,15 @@ interface MeetingFiltersProps {
   currentBody?: string
   topicGroups: TopicWithCount[]
   selectedTopics: string[]
+  /** Route the filters navigate to. Defaults to the meeting list. */
+  basePath?: string
 }
 
 export function MeetingFilters({
   currentBody,
   topicGroups,
   selectedTopics,
+  basePath = '/meetings',
 }: MeetingFiltersProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -40,7 +43,7 @@ export function MeetingFilters({
 
   const navigate = (params: URLSearchParams) => {
     params.delete('page')
-    router.push(`/meetings?${params.toString()}`)
+    router.push(`${basePath}?${params.toString()}`)
   }
 
   const handleBodyChange = (value: string) => {

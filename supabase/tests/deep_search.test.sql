@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(18);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -40,6 +40,8 @@ insert into public.agenda_item_motions (
   repeat('a', 64), '<p>m</p>', 'Motion to adopt the zyxquorp budget',
   'Motion to adopt the zyxquorp budget', 'main', 'passed', 10, 2, 'test'
 );
+update public.summaries set topics = array['Snorvex Planning']
+ where meeting_id = 'd5000000-0000-4000-8000-00000000000b';
 update public.meetings set transcript_text = repeat('opening remarks ', 13000) || ' lateterm closing'
  where id = 'd5000000-0000-4000-8000-00000000000a';
 update public.agenda_item_motions set mover = 'Ms. Plorvane', seconder = 'Mr. Quintaro'
@@ -113,6 +115,11 @@ select ok(
          jsonb_array_elements(hits) as hit
   ),
   'a transcript match past 200,000 characters is still highlighted'
+);
+select ok(
+  (select hits->0->>'snippet' like '%<mark>Snorvex</mark>%'
+     from public.search_meeting_content('snorvex', p_sources => array['summary'])),
+  'a summary matched only by a topic label shows the topic in its snippet'
 );
 select ok(
   (select hits->0->>'snippet' like '%<mark>Plorvane</mark>%' from public.search_meeting_content('plorvane')),

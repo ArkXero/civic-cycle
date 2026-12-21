@@ -62,6 +62,7 @@ describe('deep search migration', () => {
   })
 
   it('shows every indexed field in snippets', () => {
+    expect(migration).toContain("coalesce(E'\\nTopics: ' || nullif(array_to_string(x.topics, ', '), ''), '')")
     expect(migration).toContain("coalesce(E'\\nMoved by ' || x.mover, '')")
     expect(migration).toContain("coalesce(E'\\nSeconded by ' || x.seconder, '')")
   })

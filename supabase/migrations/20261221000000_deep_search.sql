@@ -295,7 +295,10 @@ begin
                             from public.meetings as x where x.id = top.source_id
                           )
                           when 'summary' then (
-                            select x.summary_text from public.summaries as x where x.id = top.source_id
+                            -- Topics are indexed with the summary text, so show them too.
+                            select x.summary_text
+                              || coalesce(E'\nTopics: ' || nullif(array_to_string(x.topics, ', '), ''), '')
+                            from public.summaries as x where x.id = top.source_id
                           )
                           when 'agenda_item' then (
                             select x.title || E'\n' || x.recommended_action || E'\n' || left(x.body_markdown, 200000)

@@ -21,11 +21,16 @@ interface CommandPaletteProps {
   links: NavLink[]
 }
 
+// Design-system accents: gold for the menu's own wording (placeholder, headings,
+// status lines), teal for each row's leading icon. Light mode uses the darker gold
+// so it stays readable on white.
+const GOLD_TEXT = 'text-amber-dark dark:text-accent'
+
 const itemClass =
-  'flex cursor-default select-none items-center gap-3 rounded-md px-3 py-2.5 text-sm text-foreground outline-none data-[selected=true]:bg-secondary [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
+  'flex cursor-default select-none items-center gap-3 rounded-md px-3 py-2.5 text-sm text-foreground outline-none data-[selected=true]:bg-secondary [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground [&>svg:first-child]:text-primary'
 
 const groupClass =
-  'px-2 pb-1 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-muted-foreground'
+  'px-2 pb-1 [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-amber-dark dark:[&_[cmdk-group-heading]]:text-accent'
 
 const SEARCH_ITEM = '__search__'
 const MEETING_PREFIX = 'meeting:'
@@ -204,12 +209,12 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
         </DialogDescription>
         <Command loop filter={filterItems} className="flex min-w-0 flex-col">
           <div className="flex items-center gap-3 border-b border-border px-4 pr-12">
-            <Search className="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+            <Search className="size-[18px] shrink-0 text-primary" aria-hidden="true" />
             <Command.Input
               value={query}
               onValueChange={setQuery}
               placeholder="Search meetings, motions, attachments…"
-              className="h-14 w-full bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground"
+              className="h-14 w-full bg-transparent text-base text-foreground outline-none placeholder:text-amber-dark dark:placeholder:text-accent"
             />
             {loading && (
               <span
@@ -220,7 +225,7 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
           </div>
 
           <Command.List className="max-h-[min(480px,62vh)] overflow-y-auto overscroll-contain py-1">
-            <Command.Empty className="px-4 py-10 text-center text-sm text-muted-foreground">
+            <Command.Empty className={cn('px-4 py-10 text-center text-sm', GOLD_TEXT)}>
               Nothing matches.
             </Command.Empty>
 
@@ -292,17 +297,17 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
                 )}
                 {/* Mid-word ("bell sch") the meeting search finds nothing but suggestions do: stay quiet then. */}
                 {live.status === 'done' && live.results.meetings.length === 0 && suggestions.length === 0 && (
-                  <p className="px-5 py-2.5 text-sm text-muted-foreground">
+                  <p className={cn('px-5 py-2.5 text-sm', GOLD_TEXT)}>
                     No meetings mention “{trimmed}”. Try a shorter or different word.
                   </p>
                 )}
                 {live.status === 'error' && (
-                  <p role="alert" className="px-5 py-2.5 text-sm text-muted-foreground">
+                  <p role="alert" className={cn('px-5 py-2.5 text-sm', GOLD_TEXT)}>
                     Couldn’t load meetings right now. You can still search all meetings above.
                   </p>
                 )}
                 {trimmed.length < MIN_LIVE_QUERY && (
-                  <p className="px-5 py-2.5 text-sm text-muted-foreground">Keep typing to see matching meetings.</p>
+                  <p className={cn('px-5 py-2.5 text-sm', GOLD_TEXT)}>Keep typing to see matching meetings.</p>
                 )}
               </>
             ) : (
@@ -323,7 +328,7 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
                     <Command.Item
                       value="clear recent searches"
                       onSelect={clearRecentSearches}
-                      className={cn(itemClass, 'text-muted-foreground')}
+                      className={cn(itemClass, GOLD_TEXT)}
                     >
                       <X aria-hidden="true" />
                       <span className="flex-1">Clear recent searches</span>

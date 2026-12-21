@@ -21,8 +21,8 @@ interface CommandPaletteProps {
   links: NavLink[]
 }
 
-// Design-system accents: gold for the menu's own wording (placeholder, headings,
-// status lines), teal for each row's leading icon. Light mode uses the darker gold
+// Design-system accents: gold for the menu's own wording (headings and status
+// lines), teal for each row's leading icon. Light mode uses the darker gold
 // so it stays readable on white.
 const GOLD_TEXT = 'text-amber-dark dark:text-accent'
 
@@ -214,7 +214,7 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
               value={query}
               onValueChange={setQuery}
               placeholder="Search meetings, motions, attachments…"
-              className="h-14 w-full bg-transparent text-base text-foreground outline-none placeholder:text-amber-dark dark:placeholder:text-accent"
+              className="h-14 w-full bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground"
             />
             {loading && (
               <span
@@ -328,7 +328,7 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
                     <Command.Item
                       value="clear recent searches"
                       onSelect={clearRecentSearches}
-                      className={cn(itemClass, GOLD_TEXT)}
+                      className={cn(itemClass, 'text-muted-foreground hover:text-destructive data-[selected=true]:text-destructive')}
                     >
                       <X aria-hidden="true" />
                       <span className="flex-1">Clear recent searches</span>

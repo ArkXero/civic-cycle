@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { MEETING_BODIES } from '@/lib/constants'
+import { getSchoolDistrict, type SchoolDistrictId } from '@/lib/school-districts'
 import { apiPostJson } from '@/lib/api/fetch'
 import { AMBER_CTA } from '@/components/record/accent'
 
@@ -17,10 +18,11 @@ const alertSchema = z.object({
 })
 
 interface AlertFormProps {
+  preferredDistrictId: SchoolDistrictId
   onSuccess?: () => void
 }
 
-export function AlertForm({ onSuccess }: AlertFormProps) {
+export function AlertForm({ preferredDistrictId, onSuccess }: AlertFormProps) {
   const [keyword, setKeyword] = useState('')
   const [selectedBodies, setSelectedBodies] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -96,7 +98,7 @@ export function AlertForm({ onSuccess }: AlertFormProps) {
           <div className="space-y-2">
             <Label>Meeting Bodies (optional)</Label>
             <p className="text-xs text-muted-foreground mb-2">
-              Leave all unchecked to watch all meeting bodies.
+              Choose any boards to watch. With none selected, alerts use your preferred county ({getSchoolDistrict(preferredDistrictId).uiLabel}).
             </p>
             <div className="flex flex-wrap gap-2">
               {MEETING_BODIES.map((body) => (
@@ -105,6 +107,7 @@ export function AlertForm({ onSuccess }: AlertFormProps) {
                   type="button"
                   variant={selectedBodies.includes(body) ? 'default' : 'outline'}
                   size="sm"
+                  aria-pressed={selectedBodies.includes(body)}
                   onClick={() => handleBodyToggle(body)}
                   disabled={isLoading}
                 >

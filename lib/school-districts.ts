@@ -117,6 +117,10 @@ export const ACTIVE_SCHOOL_DISTRICTS = SCHOOL_DISTRICT_IDS.map(
   (id) => SCHOOL_DISTRICTS[id]
 )
 
+export function getDistrictIdForMeetingBody(body?: string): SchoolDistrictId | undefined {
+  return ACTIVE_SCHOOL_DISTRICTS.find((district) => district.boardBodyLabel === body)?.id
+}
+
 export function isSchoolDistrictId(value: unknown): value is SchoolDistrictId {
   return (
     typeof value === 'string' &&

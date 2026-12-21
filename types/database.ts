@@ -635,7 +635,7 @@ export type Database = {
           id: string
           email: string
           user_id: string | null
-          district_id: 'fairfax' | 'loudoun' | 'prince-william' | 'arlington'
+          district_id: 'fairfax' | 'loudoun' | 'prince-william' | 'arlington' | null
           subscribed_at: string
           unsubscribe_token: string
           active: boolean
@@ -644,7 +644,7 @@ export type Database = {
           id?: string
           email: string
           user_id?: string | null
-          district_id?: 'fairfax' | 'loudoun' | 'prince-william' | 'arlington'
+          district_id?: 'fairfax' | 'loudoun' | 'prince-william' | 'arlington' | null
           subscribed_at?: string
           unsubscribe_token?: string
           active?: boolean
@@ -653,12 +653,18 @@ export type Database = {
           id?: string
           email?: string
           user_id?: string | null
-          district_id?: 'fairfax' | 'loudoun' | 'prince-william' | 'arlington'
+          district_id?: 'fairfax' | 'loudoun' | 'prince-william' | 'arlington' | null
           subscribed_at?: string
           unsubscribe_token?: string
           active?: boolean
         }
-        Relationships: []
+        Relationships: [{
+          foreignKeyName: 'digest_subscribers_user_id_fkey'
+          columns: ['user_id']
+          isOneToOne: false
+          referencedRelation: 'user_profiles'
+          referencedColumns: ['id']
+        }]
       }
     }
     Views: {

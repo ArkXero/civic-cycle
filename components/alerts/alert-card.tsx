@@ -52,7 +52,7 @@ export function AlertCard({ alert, onDelete, onToggle }: AlertCardProps) {
             {alert.bodies && alert.bodies.length > 0 ? (
               <span>Watching: {alert.bodies.join(', ')}</span>
             ) : (
-              <span>Watching: All meeting bodies</span>
+              <span>Watching: Preferred county</span>
             )}
           </div>
           <div className="text-xs text-muted-foreground mt-1">

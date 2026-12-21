@@ -88,14 +88,14 @@ export function HomeHero({
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link
-              href={latest ? `/meetings/${latest.id}` : '/meetings'}
+              href={latest ? `/meetings/${latest.id}` : `/meetings?districtId=${districtId}`}
               className={`inline-flex items-center gap-2 rounded-md px-5 py-3 text-[15px] font-semibold transition-colors ${AMBER_CTA}`}
             >
               Read the latest meeting
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
             <Link
-              href="/meetings"
+              href={`/meetings?districtId=${districtId}`}
               className="inline-flex items-center rounded-md border border-foreground/25 px-5 py-3 text-[15px] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
             >
               Browse all meetings
@@ -181,9 +181,11 @@ export function HomeHero({
 }
 
 export function RecentMeetingsLedger({
+  districtId,
   meetings,
   digests,
 }: {
+  districtId: SchoolDistrictId
   meetings: MeetingWithSummary[]
   digests: Record<string, MeetingMotionDigest>
 }) {
@@ -197,7 +199,7 @@ export function RecentMeetingsLedger({
           <div className="flex items-end justify-between gap-4 border-b-2 border-rule pb-3">
             <h2 className="text-[26px] font-extrabold tracking-[-0.02em] text-foreground">Recent meetings</h2>
             <Link
-              href="/meetings"
+              href={`/meetings?districtId=${districtId}`}
               className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-primary hover:underline"
             >
               All meetings <ArrowRight className="h-4 w-4" aria-hidden="true" />

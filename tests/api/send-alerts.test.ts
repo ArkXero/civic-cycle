@@ -73,7 +73,7 @@ const fakeAlert = {
   id: 'alert-1',
   user_id: 'user-1',
   keyword: 'budget',
-  bodies: null, // no body filter → matches all
+  bodies: null, // no body filter → follows preferred county
   unsubscribe_token: 'unsubscribe-token-1',
 }
 
@@ -415,6 +415,22 @@ describe('POST /api/cron/send-alerts', () => {
     expect(mockSendAlertEmail).not.toHaveBeenCalled()
     const body = await res.json()
     expect(body.sent).toBe(0)
+  })
+
+  it('sends email for explicitly selected boards outside the preferred district', async () => {
+    const loudounMeeting = { ...fakeMeeting, district_id: 'loudoun', body: 'Loudoun County School Board' }
+    const alert = { ...fakeAlert, bodies: ['Loudoun County School Board', 'Arlington School Board'] }
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: [loudounMeeting], error: null }))
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: [fakeSummary], error: null }))
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: [alert], error: null }))
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: [fakeUserProfile], error: null }))
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: null, error: null }))
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: null, error: null }))
+
+    const res = await POST(makeRequest(`Bearer ${CRON_SECRET}`))
+
+    expect(res.status).toBe(200)
+    expect(mockSendAlertEmail).toHaveBeenCalledWith(expect.objectContaining({ meetingBody: loudounMeeting.body }))
   })
 
   // ── Duplicate prevention ──────────────────────────────────────────────────

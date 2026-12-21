@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getMeetingList } from "@/lib/data/meetings";
 import { getPreferredDistrictId } from "@/lib/account-profile";
-import { getSchoolDistrict } from "@/lib/school-districts";
+import { getDistrictIdForMeetingBody, getSchoolDistrict } from "@/lib/school-districts";
 import { getApprovedTopicHierarchy } from "@/lib/data/topics";
 import { MeetingListClient } from "./meeting-list-client";
 import { SearchBar } from "@/components/search/search-bar";
@@ -48,7 +48,10 @@ export default async function MeetingsPage({
   const dateTo = /^\d{4}-\d{2}-\d{2}$/.test(params.dateTo ?? "") ? params.dateTo : undefined;
 
   const supabase = await createClient();
-  const districtId = await getPreferredDistrictId(supabase, params.districtId);
+  const districtId = await getPreferredDistrictId(
+    supabase,
+    getDistrictIdForMeetingBody(body) ?? params.districtId,
+  );
   const district = getSchoolDistrict(districtId);
   const [{ meetings, totalPages, count }, topicGroups] = await Promise.all([
     getMeetingList(supabase, {
@@ -89,6 +92,7 @@ export default async function MeetingsPage({
         </div>
         <MeetingFilters
           currentBody={body}
+          districtId={districtId}
           topicGroups={topicGroups}
           selectedTopics={selectedTopics}
         />

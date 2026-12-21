@@ -26,7 +26,14 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     redirect('/auth/login?redirectTo=/settings')
   }
 
-  const profile = await getAccountProfile(supabase, user)
+  const [profile, digest] = await Promise.all([
+    getAccountProfile(supabase, user),
+    supabase.from('digest_subscribers')
+      .select('district_id, active')
+      .eq('user_id', user.id)
+      .eq('email', user.email ?? '')
+      .maybeSingle(),
+  ])
   const redirectTo = sanitizeRedirectPath(params.redirectTo)
 
   return (
@@ -41,6 +48,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       <SettingsForm
         email={profile.email}
         initialPreferredDistrictId={profile.preferredDistrictId}
+        digestSubscription={digest.data}
+        digestError={!!digest.error}
         reason={params.reason}
         redirectTo={redirectTo}
       />

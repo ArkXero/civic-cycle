@@ -21,10 +21,12 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { MEETING_BODIES } from '@/lib/constants'
+import { getDistrictIdForMeetingBody, type SchoolDistrictId } from '@/lib/school-districts'
 import type { TopicWithCount } from '@/lib/data/topics'
 
 interface MeetingFiltersProps {
   currentBody?: string
+  districtId: SchoolDistrictId
   topicGroups: TopicWithCount[]
   selectedTopics: string[]
   /** Route the filters navigate to. Defaults to the meeting list. */
@@ -33,6 +35,7 @@ interface MeetingFiltersProps {
 
 export function MeetingFilters({
   currentBody,
+  districtId,
   topicGroups,
   selectedTopics,
   basePath = '/meetings',
@@ -50,6 +53,7 @@ export function MeetingFilters({
     const params = new URLSearchParams(searchParams.toString())
     if (value === 'all') params.delete('body')
     else params.set('body', value)
+    params.set('districtId', getDistrictIdForMeetingBody(value) ?? districtId)
     navigate(params)
   }
 

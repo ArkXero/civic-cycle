@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AMBER_CTA } from '@/components/record/accent'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ACTIVE_SCHOOL_DISTRICTS, DEFAULT_SCHOOL_DISTRICT_ID, isSchoolDistrictId, type SchoolDistrictId } from '@/lib/school-districts'
 
 const schema = z.object({
   email: z.string().email('Please enter a valid email'),
@@ -12,10 +14,12 @@ const schema = z.object({
 
 interface DigestSignupProps {
   className?: string
+  defaultDistrictId?: SchoolDistrictId
 }
 
-export function DigestSignup({ className }: DigestSignupProps) {
+export function DigestSignup({ className, defaultDistrictId = DEFAULT_SCHOOL_DISTRICT_ID }: DigestSignupProps) {
   const [email, setEmail] = useState('')
+  const [districtId, setDistrictId] = useState(defaultDistrictId)
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [success, setSuccess] = useState(false)
@@ -36,7 +40,7 @@ export function DigestSignup({ className }: DigestSignupProps) {
       const response = await fetch('/api/digest/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ email: email.trim(), districtId }),
       })
 
       const data = await response.json()
@@ -74,6 +78,18 @@ export function DigestSignup({ className }: DigestSignupProps) {
           style={{ flex: '1', minWidth: '200px' }}
           aria-label="Email address for weekly digest"
         />
+        <Select value={districtId} onValueChange={(value) => {
+          if (isSchoolDistrictId(value)) setDistrictId(value)
+        }} disabled={isLoading}>
+          <SelectTrigger aria-label="Digest county">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ACTIVE_SCHOOL_DISTRICTS.map((district) => (
+              <SelectItem key={district.id} value={district.id}>{district.uiLabel}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button type="submit" disabled={isLoading} className={AMBER_CTA}>
           {isLoading ? 'Subscribing…' : 'Get Weekly Digest'}
         </Button>

@@ -67,17 +67,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 })
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error: digestError } = await (adminClient as any)
-    .from('digest_subscribers')
-    .update({ district_id: preferredDistrictId })
-    .eq('user_id', user.id)
-
-  if (digestError) {
-    console.error('digest district sync failed:', digestError)
-    return NextResponse.json({ error: 'Failed to update digest preference' }, { status: 500 })
-  }
-
   return NextResponse.json({
     email: user.email ?? '',
     preferredDistrictId,

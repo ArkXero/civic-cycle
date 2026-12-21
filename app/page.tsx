@@ -65,7 +65,7 @@ export default async function Home({ searchParams }: HomeProps) {
         latestMotions={latestMotions}
         waveIntoTeal={recent.length > 0}
       />
-      <RecentMeetingsLedger meetings={recent} digests={digests} />
+      <RecentMeetingsLedger districtId={districtId} meetings={recent} digests={digests} />
       <HowItWorks demo={buildHowItWorksDemo(latest ?? null, latestMotions, recent)} />
       <AlertsCta />
     </div>

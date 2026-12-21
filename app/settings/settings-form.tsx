@@ -18,6 +18,8 @@ import { AMBER_CTA } from '@/components/record/accent'
 interface SettingsFormProps {
   email: string
   initialPreferredDistrictId: SchoolDistrictId | null
+  digestSubscription: { district_id: SchoolDistrictId | null; active: boolean } | null
+  digestError: boolean
   reason?: string
   redirectTo: string
 }
@@ -25,12 +27,18 @@ interface SettingsFormProps {
 export function SettingsForm({
   email,
   initialPreferredDistrictId,
+  digestSubscription,
+  digestError,
   reason,
   redirectTo,
 }: SettingsFormProps) {
   const [preferredDistrictId, setPreferredDistrictId] = useState<SchoolDistrictId | ''>(
     initialPreferredDistrictId ?? ''
   )
+  const [digestDistrictId, setDigestDistrictId] = useState<SchoolDistrictId | 'preferred'>(
+    digestSubscription?.district_id ?? 'preferred'
+  )
+  const [isSavingDigest, setIsSavingDigest] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isResettingPassword, setIsResettingPassword] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -63,7 +71,7 @@ export function SettingsForm({
         return
       }
 
-      setMessage('County preference saved.')
+      setMessage('Preferred county saved.')
       if (needsCounty) {
         window.setTimeout(() => {
           window.location.assign(redirectTo || '/meetings')
@@ -73,6 +81,31 @@ export function SettingsForm({
       setError('An unexpected error occurred while saving settings.')
     } finally {
       setIsSaving(false)
+    }
+  }
+
+  const handleDigestSave = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setMessage(null)
+    setError(null)
+    setIsSavingDigest(true)
+
+    try {
+      const response = await fetch('/api/account/digest', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ districtId: digestDistrictId === 'preferred' ? null : digestDistrictId }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error ?? 'Failed to save digest preference.')
+        return
+      }
+      setMessage('Weekly digest county saved.')
+    } catch {
+      setError('An unexpected error occurred while saving the digest preference.')
+    } finally {
+      setIsSavingDigest(false)
     }
   }
 
@@ -183,12 +216,62 @@ export function SettingsForm({
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-sm text-muted-foreground">
+                Your starting county for browsing and email preferences. You can change the county on any browsing page.
+              </p>
             </div>
             <Button type="submit" disabled={isSaving} className={AMBER_CTA}>
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Save county
             </Button>
           </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-xl">
+            <Mail className="h-5 w-5 text-primary" />
+            Weekly digest
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {digestError ? (
+            <p className="text-sm text-destructive">Unable to load your digest preference.</p>
+          ) : digestSubscription ? (
+            <form onSubmit={handleDigestSave} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="digestDistrict">Digest county</Label>
+                <Select
+                  value={digestDistrictId}
+                  onValueChange={(value) => {
+                    if (value === 'preferred' || isSchoolDistrictId(value)) setDigestDistrictId(value)
+                  }}
+                  disabled={isSavingDigest}
+                >
+                  <SelectTrigger id="digestDistrict">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="preferred">Use preferred county</SelectItem>
+                    {ACTIVE_SCHOOL_DISTRICTS.map((district) => (
+                      <SelectItem key={district.id} value={district.id}>{district.schoolSystemLabel}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-sm text-muted-foreground">
+                  Choose which county&apos;s meetings appear in your weekly email.
+                  {!digestSubscription.active && ' Your digest is currently unsubscribed.'}
+                </p>
+              </div>
+              <Button type="submit" disabled={isSavingDigest} className={AMBER_CTA}>
+                {isSavingDigest && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Save digest county
+              </Button>
+            </form>
+          ) : (
+            <p className="text-sm text-muted-foreground">No weekly digest subscription is linked to your account.</p>
+          )}
         </CardContent>
       </Card>
     </div>

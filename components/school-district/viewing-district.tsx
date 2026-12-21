@@ -1,17 +1,35 @@
-import Link from 'next/link'
-import { MapPin } from 'lucide-react'
-import { getSchoolDistrict, type SchoolDistrictId } from '@/lib/school-districts'
+'use client'
 
-export function ViewingDistrict({ districtId }: { districtId: SchoolDistrictId }) {
-  const district = getSchoolDistrict(districtId)
+import { MapPin } from 'lucide-react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ACTIVE_SCHOOL_DISTRICTS, isSchoolDistrictId, type SchoolDistrictId } from '@/lib/school-districts'
+
+export function ViewingDistrict({ districtId, basePath }: { districtId: SchoolDistrictId; basePath?: string }) {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const changeDistrict = (value: string) => {
+    if (!isSchoolDistrictId(value)) return
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('districtId', value)
+    params.delete('body')
+    params.delete('page')
+    router.push(`${basePath ?? pathname}?${params.toString()}`)
+  }
 
   return (
-    <div className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground">
-      <MapPin className="h-4 w-4 text-primary" />
-      <span>Viewing {district.uiLabel}</span>
-      <Link href="/settings" className="font-medium text-primary hover:underline">
-        Change
-      </Link>
-    </div>
+    <Select value={districtId} onValueChange={changeDistrict}>
+      <SelectTrigger aria-label="Viewing district" className="bg-card text-muted-foreground shadow-none">
+        <MapPin className="h-4 w-4 text-primary" />
+        <span>Viewing <SelectValue /></span>
+      </SelectTrigger>
+      <SelectContent>
+        {ACTIVE_SCHOOL_DISTRICTS.map((district) => (
+          <SelectItem key={district.id} value={district.id}>{district.uiLabel}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }

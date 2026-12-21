@@ -248,6 +248,23 @@ describe('POST /api/digest/send', () => {
     })
   })
 
+  it.each([
+    { override: null, preferred: 'loudoun', expected: 'loudoun' },
+    { override: 'arlington', preferred: 'loudoun', expected: 'arlington' },
+    { override: null, preferred: null, expected: 'fairfax' },
+  ])('uses $expected for a subscriber with override $override and preferred county $preferred', async ({ override, preferred, expected }) => {
+    const subscriber = { ...fakeSubscriber, district_id: override, profile: { preferred_district_id: preferred } }
+    mockAdminFrom.mockReturnValueOnce(makeChain({ data: [subscriber], error: null }))
+    const meetings = makeChain({ data: [], error: null })
+    mockAdminFrom.mockReturnValueOnce(meetings)
+
+    const res = await POST(makeRequest(`Bearer ${CRON_SECRET}`))
+
+    expect(res.status).toBe(200)
+    expect(meetings.eq).toHaveBeenCalledWith('district_id', expected)
+    expect(mockAdminFrom).toHaveBeenCalledTimes(2)
+  })
+
   it('returns 200 with partial success when one subscriber send fails', async () => {
     const secondSubscriber = {
       id: 'subscriber-2',

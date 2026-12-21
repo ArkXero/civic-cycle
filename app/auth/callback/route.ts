@@ -59,12 +59,6 @@ async function getOrApplyPreferredDistrict(
       updated_at: new Date().toISOString(),
     }, { onConflict: 'id' })
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await (adminClient as any)
-    .from('digest_subscribers')
-    .update({ district_id: pendingDistrictId })
-    .eq('user_id', userId)
-
   return pendingDistrictId
 }
 

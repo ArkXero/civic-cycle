@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { searchMeetings } from "@/lib/data/meetings";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/constants";
 import { getPreferredDistrictId } from "@/lib/account-profile";
+import { getDistrictIdForMeetingBody } from "@/lib/school-districts";
 import { parseSearchSort, parseSearchSources } from "@/lib/search-snippet";
 
 export async function GET(request: NextRequest) {
@@ -31,7 +32,10 @@ export async function GET(request: NextRequest) {
     }
 
     const supabase = await createClient();
-    const districtId = await getPreferredDistrictId(supabase, searchParams.get("districtId"));
+    const districtId = await getPreferredDistrictId(
+      supabase,
+      getDistrictIdForMeetingBody(body) ?? searchParams.get("districtId"),
+    );
     const result = await searchMeetings(supabase, {
       query: query.trim(),
       page,

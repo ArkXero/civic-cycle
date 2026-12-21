@@ -29,6 +29,7 @@ interface SubscriberRow {
   email: string
   unsubscribe_token: string
   district_id: SchoolDistrictId | null
+  profile?: { preferred_district_id: SchoolDistrictId | null } | null
 }
 
 type QueryResult<T> = { data: T | null; error: Error | null }
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
 
     const { data: subscribers, error: subscribersError } = (await supabase
       .from('digest_subscribers')
-      .select('id, email, unsubscribe_token, district_id')
+      .select('id, email, unsubscribe_token, district_id, profile:user_profiles(preferred_district_id)')
       .eq('active', true)) as unknown as QueryResult<SubscriberRow[]>
 
     if (subscribersError) {
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
     for (const subscriber of subscribers) {
       const districtId = isSchoolDistrictId(subscriber.district_id)
         ? subscriber.district_id
-        : DEFAULT_SCHOOL_DISTRICT_ID
+        : subscriber.profile?.preferred_district_id ?? DEFAULT_SCHOOL_DISTRICT_ID
       subscribersByDistrict.set(districtId, [
         ...(subscribersByDistrict.get(districtId) ?? []),
         subscriber,

@@ -269,7 +269,7 @@ export default async function MemberPage({ params, searchParams }: MemberPagePro
           {record.lastMeetingDate && `, most recently ${formatDate(record.lastMeetingDate)}`}. Voice
           votes without a roll call aren&apos;t included.
         </p>
-        <ViewingDistrict districtId={districtId} />
+        <ViewingDistrict districtId={districtId} basePath="/members" />
       </header>
 
       <div className="space-y-14">

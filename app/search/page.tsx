@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { searchMeetings } from "@/lib/data/meetings";
 import { getPreferredDistrictId } from "@/lib/account-profile";
-import { getSchoolDistrict } from "@/lib/school-districts";
+import { getDistrictIdForMeetingBody, getSchoolDistrict } from "@/lib/school-districts";
 import { SearchBar } from "@/components/search/search-bar";
 import { SearchResultsClient } from "./search-results-client";
 import { ViewingDistrict } from "@/components/school-district/viewing-district";
@@ -37,7 +37,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const sources = parseSearchSources(toArray(params.source)) ?? [];
   const selectedTopics = toArray(params.topic);
   const supabase = await createClient();
-  const districtId = await getPreferredDistrictId(supabase, params.districtId);
+  const districtId = await getPreferredDistrictId(
+    supabase,
+    getDistrictIdForMeetingBody(params.body) ?? params.districtId,
+  );
   const district = getSchoolDistrict(districtId);
 
   const [{ meetings, totalPages, count }, topicGroups] = await Promise.all([
@@ -81,6 +84,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             <MeetingFilters
               basePath="/search"
               currentBody={params.body}
+              districtId={districtId}
               topicGroups={topicGroups}
               selectedTopics={selectedTopics}
             />

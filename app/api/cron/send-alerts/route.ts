@@ -215,12 +215,11 @@ export async function POST(request: NextRequest) {
           ? userProfile.preferred_district_id
           : DEFAULT_SCHOOL_DISTRICT_ID
 
-        if (meetingDistrictId !== preferredDistrictId) {
-          continue
-        }
-
-        // Check if alert applies to this meeting body
-        if (alert.bodies && alert.bodies.length > 0 && !alert.bodies.includes(meeting.body)) {
+        // A selected meeting body overrides the preferred county. Older alerts
+        // without a body selection continue to follow the user's preference.
+        if (alert.bodies?.length) {
+          if (!alert.bodies.includes(meeting.body)) continue
+        } else if (meetingDistrictId !== preferredDistrictId) {
           continue
         }
 

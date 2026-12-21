@@ -16,27 +16,25 @@ export function normalizeTopicSlugs(values: string[]) {
 }
 
 export async function getApprovedTopicHierarchy(supabase: DBClient): Promise<TopicWithCount[]> {
-  const [{ data: topics, error: topicError }, { data: meetingTopics, error: meetingTopicError }] =
-    await Promise.all([
-      supabase.from('topics').select('*').eq('active', true).order('display_name'),
-      supabase.from('meeting_topics').select('meeting_id, topic_id'),
-    ])
+  // Count meetings per topic in the database. meeting_topics has one row per
+  // (meeting, topic), so its row count is the number of meetings. Fetching the
+  // rows to count them here would stop at the API's row limit (1,000 by default)
+  // and undercount once there are more assignments than that.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: topics, error: topicError } = await (supabase as any)
+    .from('topics')
+    .select('*, meeting_topics(count)')
+    .eq('active', true)
+    .order('display_name')
 
   if (topicError) throw topicError
-  if (meetingTopicError) throw meetingTopicError
-
-  const meetingIdsByTopic = new Map<string, Set<string>>()
-  for (const assignment of meetingTopics ?? []) {
-    const meetingIds = meetingIdsByTopic.get(assignment.topic_id) ?? new Set<string>()
-    meetingIds.add(assignment.meeting_id)
-    meetingIdsByTopic.set(assignment.topic_id, meetingIds)
-  }
 
   const nodes = new Map<string, TopicWithCount>()
-  for (const topic of topics ?? []) {
+  for (const row of (topics ?? []) as (Topic & { meeting_topics?: { count: number }[] })[]) {
+    const { meeting_topics: counts, ...topic } = row
     nodes.set(topic.id, {
       ...topic,
-      meetingCount: meetingIdsByTopic.get(topic.id)?.size ?? 0,
+      meetingCount: counts?.[0]?.count ?? 0,
       children: [],
     })
   }
@@ -49,20 +47,6 @@ export async function getApprovedTopicHierarchy(supabase: DBClient): Promise<Top
   }
 
   return roots
-}
-
-export async function getMeetingIdsForTopicSlugs(supabase: DBClient, rawSlugs: string[]) {
-  const slugs = normalizeTopicSlugs(rawSlugs)
-  if (slugs.length === 0) return null
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any)
-    .from('meeting_topics')
-    .select('meeting_id, topic:topics!inner(slug)')
-    .in('topic.slug', slugs)
-
-  if (error) throw error
-  return [...new Set((data ?? []).map((row: { meeting_id: string }) => row.meeting_id))]
 }
 
 /** Resolve topic slugs to active topic ids. Returns null when no slugs were given. */

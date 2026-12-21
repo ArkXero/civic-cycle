@@ -6,7 +6,8 @@ vi.mock('@/lib/anthropic', () => ({
   anthropic: { messages: { create: mockAnthropicCreate } },
 }))
 
-import { getMeetingIdsForTopicSlugs, normalizeTopicSlugs } from '@/lib/data/topics'
+import { getApprovedTopicHierarchy, normalizeTopicSlugs } from '@/lib/data/topics'
+import { getMeetingList } from '@/lib/data/meetings'
 import {
   assignmentReviewStatus,
   classifyMarkdownAgainstTopics,
@@ -23,15 +24,60 @@ describe('topic filtering and confidence gates', () => {
     ])
   })
 
-  it('uses OR semantics by returning union of meetings for selected slugs', async () => {
+  it('filters meetings by topic in the database instead of sending meeting ids', async () => {
+    const topicChain = makeChain({ data: [{ id: 't-budget' }, { id: 't-safety' }], error: null })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const meetingChain: any = Promise.resolve({ data: [], error: null, count: 0 })
+    for (const method of ['select', 'order', 'eq', 'in', 'gte', 'lte', 'range']) {
+      meetingChain[method] = vi.fn().mockReturnValue(meetingChain)
+    }
+    const supabase = {
+      from: vi.fn((table: string) => (table === 'topics' ? topicChain : meetingChain)),
+    }
+
+    await getMeetingList(supabase as never, { topicSlugs: ['budget', 'safety'] })
+
+    expect(topicChain.in).toHaveBeenCalledWith('slug', ['budget', 'safety'])
+    expect(meetingChain.select).toHaveBeenCalledWith(
+      expect.stringContaining('topic_filter:meeting_topics!inner()'),
+      { count: 'exact' }
+    )
+    // OR semantics: a meeting matches if it has any selected topic.
+    expect(meetingChain.in).toHaveBeenCalledWith('topic_filter.topic_id', ['t-budget', 't-safety'])
+    expect(meetingChain.in).not.toHaveBeenCalledWith('id', expect.anything())
+  })
+
+  it('returns no meetings without querying them when no selected topic is active', async () => {
+    const supabase = { from: vi.fn().mockReturnValue(makeChain({ data: [], error: null })) }
+    const result = await getMeetingList(supabase as never, { topicSlugs: ['retired-topic'] })
+    expect(result).toMatchObject({ meetings: [], count: 0, totalPages: 0 })
+    expect(supabase.from).toHaveBeenCalledTimes(1)
+    expect(supabase.from).toHaveBeenCalledWith('topics')
+  })
+
+  it('counts meetings per topic in the database and nests children', async () => {
     const chain = makeChain({
-      data: [{ meeting_id: 'm1' }, { meeting_id: 'm1' }, { meeting_id: 'm2' }],
+      data: [
+        { id: 't-ops', slug: 'operations', parent_id: null, meeting_topics: [{ count: 1500 }] },
+        { id: 't-bus', slug: 'transportation', parent_id: 't-ops', meeting_topics: [{ count: 7 }] },
+        { id: 't-new', slug: 'new-topic', parent_id: null, meeting_topics: [] },
+      ],
       error: null,
     })
     const supabase = { from: vi.fn().mockReturnValue(chain) }
-    const ids = await getMeetingIdsForTopicSlugs(supabase as never, ['budget', 'safety'])
-    expect(ids).toEqual(['m1', 'm2'])
-    expect(chain.in).toHaveBeenCalledWith('topic.slug', ['budget', 'safety'])
+
+    const roots = await getApprovedTopicHierarchy(supabase as never)
+
+    expect(supabase.from).toHaveBeenCalledTimes(1)
+    expect(chain.select).toHaveBeenCalledWith('*, meeting_topics(count)')
+    expect(roots.map((topic) => [topic.slug, topic.meetingCount])).toEqual([
+      ['operations', 1500],
+      ['new-topic', 0],
+    ])
+    expect(roots[0].children.map((topic) => [topic.slug, topic.meetingCount])).toEqual([
+      ['transportation', 7],
+    ])
+    expect(roots[0]).not.toHaveProperty('meeting_topics')
   })
 
   it('auto-publishes only after calibration reaches 90 percent precision', () => {

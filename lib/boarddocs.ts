@@ -30,7 +30,7 @@ export interface AgendaItem {
   hasAttachment: boolean
 }
 
-export const BOARD_DOCS_MOTION_PARSER_VERSION = 'boarddocs-motion-v2'
+export const BOARD_DOCS_MOTION_PARSER_VERSION = 'boarddocs-motion-v3'
 
 export type BoardDocsMotionType =
   | 'original'
@@ -343,8 +343,19 @@ function normalizeSourceText(value: string) {
     .trim()
 }
 
-function parseRollCall(rawText: string, label: 'Yes' | 'No' | 'Abstain') {
-  const match = rawText.match(new RegExp(`(?:^|\\n)\\s*${label}:\\s*([^\\n]+)`, 'i'))
+// Districts label the same roll call differently: Fairfax, Prince William and
+// Arlington use Yes/No/Abstain; Loudoun uses Approved/Opposed/Abstained, and its
+// "Approved:" line lists the yes votes even when the motion fails.
+const ROLL_CALL_LABELS = {
+  yes: 'Yes|Approved',
+  no: 'No|Opposed',
+  abstain: 'Abstain|Abstained',
+} as const
+
+function parseRollCall(rawText: string, vote: keyof typeof ROLL_CALL_LABELS) {
+  const match = rawText.match(
+    new RegExp(`(?:^|\\n)\\s*(?:${ROLL_CALL_LABELS[vote]}):\\s*([^\\n]+)`, 'i')
+  )
   if (!match) return []
   return match[1]
     .split(',')
@@ -395,7 +406,7 @@ function motionNumber(rawText: string) {
 
 function normalizeMotionText(rawText: string) {
   const metadataStart = rawText.search(
-    /\n\s*(?:Motion by\b|Final Resolution:|Yes:|No:|Abstain:|This was approved with unanimous consent)/i
+    /\n\s*(?:Motion by\b|Final Resolution:|(?:Yes|Approved|No|Opposed|Abstain|Abstained|Not Present at Vote):|This was approved with unanimous consent)/i
   )
   const wording = metadataStart >= 0 ? rawText.slice(0, metadataStart) : rawText
   return normalizeSourceText(
@@ -425,9 +436,9 @@ export function parseBoardDocsMotions(html: string): BoardDocsMotion[] {
   const blocks = extractBalancedDivBlocks(html, (classNames) => classNames.includes('motion'))
   const motions = blocks.map((rawHtml, sourceOrdinal): BoardDocsMotion => {
     const rawText = stripHtml(rawHtml)
-    const rollCallYes = parseRollCall(rawText, 'Yes')
-    const rollCallNo = parseRollCall(rawText, 'No')
-    const rollCallAbstain = parseRollCall(rawText, 'Abstain')
+    const rollCallYes = parseRollCall(rawText, 'yes')
+    const rollCallNo = parseRollCall(rawText, 'no')
+    const rollCallAbstain = parseRollCall(rawText, 'abstain')
     const people = parseMotionPeople(rawText)
     const motionType = explicitMotionType(rawText)
 

@@ -70,6 +70,44 @@ describe('BoardDocs motion parser', () => {
     expect(motions[4].normalizedText).toContain('until a formal policy is adopted')
   })
 
+  it('reads Loudoun Approved/Opposed/Abstained roll calls as yes/no/abstain', () => {
+    const motions = parseBoardDocsMotions(fixture('loudoun-2026-09-22-12.02-motions.html'))
+
+    expect(motions[0]).toMatchObject({
+      outcome: 'passed',
+      mover: 'Anne Donohue',
+      seconder: 'Ross Svenson',
+      voteYes: 6,
+      voteNo: 2,
+      voteAbstain: 1,
+    })
+    expect(motions[0].rollCallNo).toEqual(['Deana Griffiths', 'Amy Riccardi'])
+    expect(motions[0].rollCallAbstain).toEqual(['Kari LaBell'])
+    expect(motions[0].normalizedText).toBe(
+      'That the Loudoun County School Board approve the proposed budget development calendar for the FY28 Annual Budget.'
+    )
+    // "Approved:" lists the members who voted yes, even when the motion fails.
+    expect(motions[1]).toMatchObject({
+      outcome: 'failed',
+      voteYes: 4,
+      voteNo: 5,
+      voteAbstain: null,
+    })
+    expect(motions[1].rollCallYes).toContain('Amy Riccardi')
+  })
+
+  it('does not count members marked not present at the vote', () => {
+    const [motion] = parseBoardDocsMotions(
+      '<div class="motion"><div>That the request be granted.</div>' +
+        '<div>Final Resolution: Motion Approved</div>' +
+        '<div>Approved: Kari LaBell, Jon Pepper</div>' +
+        '<div>Not Present at Vote: Ross Svenson</div></div>'
+    )
+
+    expect(motion).toMatchObject({ voteYes: 2, voteNo: null, voteAbstain: null })
+    expect(motion.normalizedText).toBe('That the request be granted.')
+  })
+
   it.each([
     ['I move to postpone this agenda item until August 27, 2026.\n\nThis was approved with unanimous consent.', 'postponed', 'passed'],
     ['I move to table this motion.\n\nFinal Resolution: Motion Tabled', 'tabled', 'tabled'],

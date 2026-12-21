@@ -45,5 +45,17 @@ jobs:
       - name: Test
         run: pnpm test run
 
+      # next/font/google downloads fonts at build time, and that fetch
+      # occasionally fails. Retry once, but only for font failures, so real
+      # build errors still fail on the first attempt.
       - name: Build
-        run: pnpm build
+        shell: bash
+        run: |
+          for attempt in 1 2; do
+            pnpm build 2>&1 | tee build.log && exit 0
+            if ! grep -qE "next/font|internal/font|fonts\.(googleapis|gstatic)\.com" build.log; then
+              exit 1
+            fi
+            echo "::warning::Build failed fetching Google Fonts (attempt $attempt)"
+          done
+          exit 1

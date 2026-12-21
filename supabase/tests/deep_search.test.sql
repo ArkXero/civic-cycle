@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(38);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -190,6 +190,20 @@ select is(
   (select count(*)::int from public.search_meeting_content('freshterm')),
   0,
   'deleting the only matching row removes the meeting from results'
+);
+
+-- Every BoardDocs refresh rewrites the meeting title; the trigger must not read
+-- meeting_id on public.meetings, which has no such column.
+update public.meetings set title = 'Deep Search Glimmerfrost Meeting'
+where id = 'd5000000-0000-4000-8000-00000000000a';
+select lives_ok(
+  'set constraints all immediate',
+  'updating a meeting title runs the search refresh trigger without error'
+);
+select is(
+  (select array_agg(meeting_id) from public.search_meeting_content('glimmerfrost')),
+  array['d5000000-0000-4000-8000-00000000000a'::uuid],
+  'a renamed meeting is found by its new title'
 );
 
 select is(

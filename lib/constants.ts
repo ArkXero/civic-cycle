@@ -35,6 +35,7 @@ export const NAV_LINKS: NavLink[] = [
   { href: "/", label: "Home" },
   { href: "/meetings", label: "Meetings" },
   { href: "/calendar", label: "Calendar" },
+  { href: "/members", label: "Board" },
   { href: "/alerts", label: "My Alerts", protected: true },
   { href: "/settings", label: "Settings", protected: true },
   { href: "/admin/boarddocs", label: "Import", protected: true, adminOnly: true },

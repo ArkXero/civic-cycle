@@ -1,3 +1,5 @@
+import { Fragment } from 'react'
+import Link from 'next/link'
 import { AlertCircle, ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { KeyDecisions } from './key-decisions'
@@ -5,6 +7,7 @@ import { VoteSeats, OutcomeStamp } from '@/components/record/vote-seats'
 import { cleanAgendaTitle } from '@/components/record/format'
 import type { KeyDecision } from '@/types'
 import type { MotionTimelineItem } from '@/lib/data/motions'
+import { memberSlug, normalizeMemberName } from '@/lib/data/board-members'
 
 interface MotionTimelineProps {
   motions: MotionTimelineItem[]
@@ -14,7 +17,7 @@ interface MotionTimelineProps {
   loading?: boolean
 }
 
-const motionLabels: Record<MotionTimelineItem['motion_type'], string> = {
+export const motionLabels: Record<MotionTimelineItem['motion_type'], string> = {
   original: 'Original motion',
   main: 'Main motion',
   amendment: 'Amendment',
@@ -56,6 +59,19 @@ export function agendaAnchor(order: string) {
   return `item-${order.replace(/[^\w-]/g, '-') || 'unnumbered'}`
 }
 
+function MemberLink({ name }: { name: string }) {
+  const slug = memberSlug(normalizeMemberName(name).name)
+  if (!slug) return <>{name}</>
+  return (
+    <Link
+      href={`/members/${slug}`}
+      className="hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+    >
+      {name}
+    </Link>
+  )
+}
+
 function RollCall({ motion }: { motion: MotionTimelineItem }) {
   const hasNames =
     motion.roll_call_yes.length > 0 ||
@@ -77,7 +93,14 @@ function RollCall({ motion }: { motion: MotionTimelineItem }) {
           <div key={label as string}>
             <dt className="docket">{label as string}</dt>
             <dd className="mt-1 text-foreground/80">
-              {(names as string[]).length > 0 ? (names as string[]).join(', ') : 'None listed'}
+              {(names as string[]).length > 0
+                ? (names as string[]).map((name, index) => (
+                    <Fragment key={`${name}-${index}`}>
+                      {index > 0 && ', '}
+                      <MemberLink name={name} />
+                    </Fragment>
+                  ))
+                : 'None listed'}
             </dd>
           </div>
         ))}

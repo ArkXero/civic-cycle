@@ -1,5 +1,5 @@
 begin;
-select plan(33);
+select plan(36);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -58,6 +58,18 @@ insert into public.agenda_items (id, meeting_id, external_id, item_order, title,
   -- 17,000 distinct words: later items' positions collapse in the meeting aggregate.
   ('d5000000-0000-4000-8000-0000000000e3', 'd5000000-0000-4000-8000-00000000000e', 'ds-e3', '1.03', 'Long Report', (select string_agg('filler' || g, ' ') from generate_series(1, 17000) as g)),
   ('d5000000-0000-4000-8000-0000000000e4', 'd5000000-0000-4000-8000-00000000000e', 'ds-e4', '1.04', 'Late Item', 'the vorpel quandish proposal');
+
+-- Meeting F: agenda items too large to fit in one aggregate vector; the last
+-- large item, which carries a unique word, is omitted from the aggregate.
+insert into public.meetings (id, title, body, meeting_date, status, source_url) values
+  ('d5000000-0000-4000-8000-00000000000f', 'Deep Search Overflow', 'FCPS School Board', '2026-09-01', 'summarized', 'https://example.test/ds-f');
+insert into public.summaries (meeting_id, summary_text, published) values
+  ('d5000000-0000-4000-8000-00000000000f', 'Routine business.', true);
+insert into public.agenda_items (meeting_id, external_id, item_order, title, body_markdown)
+select 'd5000000-0000-4000-8000-00000000000f', 'ds-f-' || i, '1.0' || i, 'Bulk ' || i,
+       case when i = 6 then 'quillborne ' else '' end
+         || (select string_agg(md5((g + i * 7000)::text), ' ') from generate_series(1, 7000) as g)
+from generate_series(1, 6) as i;
 
 -- The search index is rebuilt by deferred triggers, which fire at commit.
 -- This test rolls back, so flush them explicitly (also exercises the triggers).
@@ -207,10 +219,10 @@ select ok(
   'excluding a phrase keeps rows that contain only one of its words'
 );
 select ok(
-  public.search_concat_bounded(array(
+  (public.search_concat_bounded(array(
     select to_tsvector('simple', (select string_agg(md5((g + i * 7000)::text), ' ') from generate_series(1, 7000) as g))
     from generate_series(0, 5) as i
-  )) @@ to_tsquery('simple', md5('1')),
+  ))).vec @@ to_tsquery('simple', md5('1')),
   'oversized vectors are concatenated without error, keeping the earlier parts searchable'
 );
 
@@ -260,6 +272,21 @@ select ok(
     select meeting_id from public.search_meeting_content('zzqnope or -athletics', p_sources => array['agenda_item'])
   ),
   'an OR branch that only excludes a word matches rows without any positive term'
+);
+
+select is(
+  (select agenda_complete from public.meeting_search_index where meeting_id = 'd5000000-0000-4000-8000-00000000000f'),
+  false,
+  'an agenda aggregate that had to omit rows is marked incomplete'
+);
+select ok(
+  not (select agenda_vector @@ to_tsquery('english', 'quillborne') from public.meeting_search_index
+       where meeting_id = 'd5000000-0000-4000-8000-00000000000f'),
+  'the overflow fixture really omits the row with the unique word'
+);
+select ok(
+  'd5000000-0000-4000-8000-00000000000f'::uuid in (select meeting_id from public.search_meeting_content('quillborne')),
+  'a word only in a row omitted from the aggregate is still found'
 );
 
 select * from finish();

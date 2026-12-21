@@ -175,35 +175,43 @@ $$;
 -- Concatenate vectors in order, staying under the 1 MB tsvector limit: a
 -- vector that no longer fits is added stripped (lexemes only, so plain-word
 -- queries still match; phrases cannot), and skipped if even that won't fit.
-create or replace function public.search_concat_bounded(p_vectors tsvector[])
-returns tsvector
+create or replace function public.search_concat_bounded(
+  p_vectors tsvector[],
+  out vec tsvector,
+  out complete boolean
+)
 language plpgsql
 immutable
 parallel safe
 set search_path = ''
 as $$
 declare
-  result tsvector := '';
   part tsvector;
 begin
+  vec := '';
+  complete := true;
   begin
-    return public.tsvector_concat_agg(v) from unnest(p_vectors) with ordinality as u(v, n);
+    select public.tsvector_concat_agg(v) into vec
+    from unnest(p_vectors) with ordinality as u(v, n);
+    vec := coalesce(vec, '');
+    return;
   exception when program_limit_exceeded then
     null; -- fall through to the bounded path
   end;
 
   foreach part in array p_vectors loop
     begin
-      result := result || coalesce(part, '');
+      vec := vec || coalesce(part, '');
     exception when program_limit_exceeded then
       begin
-        result := result || strip(part);
+        vec := vec || strip(part);
       exception when program_limit_exceeded then
-        null; -- no room left for this vector
+        -- No room left for this vector: searches must check this source's
+        -- rows directly for this meeting.
+        complete := false;
       end;
     end;
   end loop;
-  return result;
 end;
 $$;
 
@@ -215,6 +223,10 @@ create table public.meeting_search_index (
   agenda_vector tsvector not null default '',
   motion_vector tsvector not null default '',
   document_vector tsvector not null default '',
+  -- false when a source's aggregate had to omit rows (1 MB tsvector limit)
+  agenda_complete boolean not null default true,
+  motion_complete boolean not null default true,
+  document_complete boolean not null default true,
   refreshed_xid xid8,
   refreshed_stmt timestamptz,
   refreshed_at timestamptz not null default now()
@@ -238,6 +250,9 @@ as $$
 declare
   v_title text;
   v_rank tsvector;
+  v_agenda record;
+  v_motion record;
+  v_document record;
 begin
   -- Serialize refreshes of one meeting. Concurrent writers to different rows
   -- of the same meeting flush at commit; without this lock each could build
@@ -256,7 +271,7 @@ begin
 
   -- High-signal text only, so scoring stays cheap: title, summary and topics,
   -- agenda titles and recommended actions, motions.
-  v_rank := public.search_concat_bounded(
+  v_rank := (public.search_concat_bounded(
     array[
       setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(v_title, '')), 'A'),
       coalesce((select setweight(s.search_vector, 'A') from public.summaries as s where s.meeting_id = p_meeting_id), '')
@@ -274,29 +289,37 @@ begin
       where mo.meeting_id = p_meeting_id and not mo.is_superseded
       order by mo.agenda_item_id, mo.source_ordinal
     )
-  );
+  )).vec;
+
+  select * into v_agenda from public.search_concat_bounded(array(
+    select ai.search_vector from public.agenda_items as ai
+    where ai.meeting_id = p_meeting_id order by ai.item_order, ai.id
+  ));
+  select * into v_motion from public.search_concat_bounded(array(
+    select mo.search_vector from public.agenda_item_motions as mo
+    where mo.meeting_id = p_meeting_id and not mo.is_superseded
+    order by mo.agenda_item_id, mo.source_ordinal
+  ));
+  select * into v_document from public.search_concat_bounded(array(
+    select md.search_vector from public.meeting_documents as md
+    where md.meeting_id = p_meeting_id and md.extraction_status = 'extracted'
+    order by md.agenda_item_id, md.id
+  ));
 
   insert into public.meeting_search_index as msi (
     meeting_id, rank_vector, agenda_vector, motion_vector, document_vector,
+    agenda_complete, motion_complete, document_complete,
     refreshed_xid, refreshed_stmt, refreshed_at
   )
   values (
     p_meeting_id,
     v_rank,
-    public.search_concat_bounded(array(
-      select ai.search_vector from public.agenda_items as ai
-      where ai.meeting_id = p_meeting_id order by ai.item_order, ai.id
-    )),
-    public.search_concat_bounded(array(
-      select mo.search_vector from public.agenda_item_motions as mo
-      where mo.meeting_id = p_meeting_id and not mo.is_superseded
-      order by mo.agenda_item_id, mo.source_ordinal
-    )),
-    public.search_concat_bounded(array(
-      select md.search_vector from public.meeting_documents as md
-      where md.meeting_id = p_meeting_id and md.extraction_status = 'extracted'
-      order by md.agenda_item_id, md.id
-    )),
+    v_agenda.vec,
+    v_motion.vec,
+    v_document.vec,
+    v_agenda.complete,
+    v_motion.complete,
+    v_document.complete,
     pg_current_xact_id(),
     statement_timestamp(),
     now()
@@ -306,6 +329,9 @@ begin
         agenda_vector = excluded.agenda_vector,
         motion_vector = excluded.motion_vector,
         document_vector = excluded.document_vector,
+        agenda_complete = excluded.agenda_complete,
+        motion_complete = excluded.motion_complete,
+        document_complete = excluded.document_complete,
         refreshed_xid = excluded.refreshed_xid,
         refreshed_stmt = excluded.refreshed_stmt,
         refreshed_at = excluded.refreshed_at;
@@ -490,25 +516,35 @@ begin
   -- a GIN prefilter: AND, phrase and NOT queries can match an aggregate
   -- differently from its rows, so for those a meeting that only matches via
   -- aggregates is confirmed below against its own rows.
+  -- A source whose aggregate omitted rows (complete = false) cannot rule a
+  -- meeting out, so such meetings go to the row check for that source.
   matched as (
-    select m.id as mid, 1 as src from public.meetings as m
+    select m.id as mid, 1 as src, true as hit from public.meetings as m
     where (p_sources is null or 'meeting' = any (p_sources)) and m.search_vector @@ q
     union all
-    select s.meeting_id, 2 from public.summaries as s
+    select s.meeting_id, 2, true from public.summaries as s
     where (p_sources is null or 'summary' = any (p_sources)) and s.search_vector @@ q
     union all
-    select x.meeting_id, 3 from public.meeting_search_index as x
-    where (p_sources is null or 'agenda_item' = any (p_sources)) and (prefilter_q is null or x.agenda_vector @@ prefilter_q)
+    select x.meeting_id, 3, x.agenda_complete
+    from public.meeting_search_index as x
+    where (p_sources is null or 'agenda_item' = any (p_sources))
+      and (prefilter_q is null or not x.agenda_complete or x.agenda_vector @@ prefilter_q)
     union all
-    select x.meeting_id, 4 from public.meeting_search_index as x
-    where (p_sources is null or 'motion' = any (p_sources)) and (prefilter_q is null or x.motion_vector @@ prefilter_q)
+    select x.meeting_id, 4, x.motion_complete
+    from public.meeting_search_index as x
+    where (p_sources is null or 'motion' = any (p_sources))
+      and (prefilter_q is null or not x.motion_complete or x.motion_vector @@ prefilter_q)
     union all
-    select x.meeting_id, 5 from public.meeting_search_index as x
-    where (p_sources is null or 'document' = any (p_sources)) and (prefilter_q is null or x.document_vector @@ prefilter_q)
+    select x.meeting_id, 5, x.document_complete
+    from public.meeting_search_index as x
+    where (p_sources is null or 'document' = any (p_sources))
+      and (prefilter_q is null or not x.document_complete or x.document_vector @@ prefilter_q)
   ),
   flagged as (
     select e.id, e.meeting_date,
            bool_or(mt.src <= 2) as exact_hit,
+           -- a complete aggregate matching a query with no row check needed
+           bool_or(mt.src >= 3 and mt.hit) as aggregate_hit,
            bool_or(mt.src = 3) as agenda_pre,
            bool_or(mt.src = 4) as motion_pre,
            bool_or(mt.src = 5) as document_pre,
@@ -523,7 +559,7 @@ begin
     select f.id, f.meeting_date, f.n_sources
     from flagged as f
     where f.exact_hit
-       or not needs_row_check
+       or (not needs_row_check and f.aggregate_hit)
        or (f.agenda_pre and f.id in (
              select ai.meeting_id from public.agenda_items as ai
              where ai.search_vector @@ q))

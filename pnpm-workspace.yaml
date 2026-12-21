@@ -2,3 +2,12 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+
+# Security floors for transitive dependencies that `pnpm update` cannot reach.
+# Each stays inside the range its parent already asks for; drop an entry once
+# the parent ships the fixed version on its own.
+overrides:
+  cross-spawn@^7: ^7.1.1 # @react-three/drei > cross-env (prod)
+  semver@^7: ^7.8.6
+  semver@^6: ^6.3.2
+  esbuild@^0.28: ^0.28.1

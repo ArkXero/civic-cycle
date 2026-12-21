@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { KeyDecisions } from './key-decisions'
 import { VoteSeats, OutcomeStamp } from '@/components/record/vote-seats'
 import { cleanAgendaTitle } from '@/components/record/format'
+import { agendaAnchor } from '@/lib/agenda-anchor'
 import type { KeyDecision } from '@/types'
 import type { MotionTimelineItem } from '@/lib/data/motions'
 import { memberSlug, normalizeMemberName } from '@/lib/data/board-members'
@@ -55,9 +56,7 @@ export function groupMotionsByAgendaItem(motions: MotionTimelineItem[]): AgendaG
   return groups
 }
 
-export function agendaAnchor(order: string) {
-  return `item-${order.replace(/[^\w-]/g, '-') || 'unnumbered'}`
-}
+export { agendaAnchor }
 
 function MemberLink({ name }: { name: string }) {
   const slug = memberSlug(normalizeMemberName(name).name)

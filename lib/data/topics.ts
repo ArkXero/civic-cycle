@@ -65,6 +65,22 @@ export async function getMeetingIdsForTopicSlugs(supabase: DBClient, rawSlugs: s
   return [...new Set((data ?? []).map((row: { meeting_id: string }) => row.meeting_id))]
 }
 
+/** Resolve topic slugs to active topic ids. Returns null when no slugs were given. */
+export async function getActiveTopicIdsForSlugs(supabase: DBClient, rawSlugs: string[]) {
+  const slugs = normalizeTopicSlugs(rawSlugs)
+  if (slugs.length === 0) return null
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
+    .from('topics')
+    .select('id')
+    .in('slug', slugs)
+    .eq('active', true)
+
+  if (error) throw error
+  return ((data ?? []) as { id: string }[]).map((row) => row.id)
+}
+
 export async function getApprovedTopicsByMeetingIds(supabase: DBClient, meetingIds: string[]) {
   const result = new Map<string, Topic[]>()
   if (meetingIds.length === 0) return result

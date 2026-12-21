@@ -1,4 +1,5 @@
 import type { Database, KeyDecision, ActionItem, MotionOutcome, MotionType } from './database'
+import type { SearchHit } from '@/lib/search-snippet'
 
 // Re-export database types
 export type { Database, KeyDecision, ActionItem, MotionOutcome, MotionType }
@@ -40,6 +41,13 @@ export type MeetingWithSummary = Meeting & {
   summary: Summary | null
   approvedTopics: Topic[]
   motions?: AgendaItemMotion[]
+}
+
+// A search result: the meeting plus why it matched.
+export type SearchResultMeeting = MeetingWithSummary & {
+  score: number
+  hitCount: number
+  hits: SearchHit[]
 }
 
 // Meeting body type

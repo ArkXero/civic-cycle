@@ -1,12 +1,12 @@
 'use client'
 
-import { MeetingCard } from '@/components/meetings/meeting-card'
+import { SearchResultCard } from '@/components/search/search-result-card'
 import { PaginationControls } from '@/components/meetings/pagination-controls'
 import { SearchX } from 'lucide-react'
-import type { MeetingWithSummary } from '@/types'
+import type { SearchResultMeeting } from '@/types'
 
 interface SearchResultsProps {
-  results: MeetingWithSummary[]
+  results: SearchResultMeeting[]
   query: string
   currentPage: number
   totalPages: number
@@ -28,7 +28,7 @@ export function SearchResults({
         <SearchX className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
         <h3 className="text-lg font-medium text-foreground mb-2">No results found</h3>
         <p className="text-muted-foreground">
-          No meetings found matching &quot;{query}&quot;. Try different keywords.
+          No meetings found matching &quot;{query}&quot;. Try different keywords, fewer filters, or searching everything.
         </p>
       </div>
     )
@@ -42,7 +42,7 @@ export function SearchResults({
 
       <div className="border-t-2 border-rule">
         {results.map((meeting) => (
-          <MeetingCard key={meeting.id} meeting={meeting} />
+          <SearchResultCard key={meeting.id} meeting={meeting} />
         ))}
       </div>
 

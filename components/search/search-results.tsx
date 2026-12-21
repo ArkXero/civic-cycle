@@ -3,6 +3,8 @@
 import { SearchResultCard } from '@/components/search/search-result-card'
 import { PaginationControls } from '@/components/meetings/pagination-controls'
 import { SearchX } from 'lucide-react'
+import { SearchSortToggle } from '@/components/search/search-controls'
+import type { SearchSort } from '@/lib/search-snippet'
 import type { SearchResultMeeting } from '@/types'
 
 interface SearchResultsProps {
@@ -11,6 +13,7 @@ interface SearchResultsProps {
   currentPage: number
   totalPages: number
   totalCount: number
+  sort: SearchSort
   onPageChange?: (page: number) => void
 }
 
@@ -20,6 +23,7 @@ export function SearchResults({
   currentPage,
   totalPages,
   totalCount,
+  sort,
   onPageChange
 }: SearchResultsProps) {
   if (results.length === 0) {
@@ -36,9 +40,13 @@ export function SearchResults({
 
   return (
     <div>
-      <p className="text-sm text-muted-foreground mb-6">
-        Found {totalCount} result{totalCount !== 1 ? 's' : ''} for &quot;{query}&quot;
-      </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          <span className="font-semibold tabular-nums text-foreground">{totalCount.toLocaleString()}</span>{' '}
+          meeting{totalCount !== 1 ? 's' : ''} mention &ldquo;{query}&rdquo;
+        </p>
+        <SearchSortToggle sort={sort} />
+      </div>
 
       <div className="border-t-2 border-rule">
         {results.map((meeting) => (

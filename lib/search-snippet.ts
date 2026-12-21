@@ -75,6 +75,46 @@ export function parseSnippet(raw: unknown): SnippetSegment[] {
   return segments.filter((segment) => segment.text.length > 0)
 }
 
+/**
+ * Mark snippets that start or stop mid-sentence with an ellipsis, so a cut
+ * passage reads as an excerpt rather than as broken text. Also normalizes
+ * ts_headline's " ... " fragment delimiter to a single ellipsis character.
+ */
+export function withContinuation(segments: SnippetSegment[]): SnippetSegment[] {
+  if (segments.length === 0) return segments
+
+  const out = segments.map((segment) => ({
+    ...segment,
+    text: segment.text.replace(/\s*\.\.\.\s*/g, ' … '),
+  }))
+
+  const first = out[0]
+  const firstChar = first.text.trimStart().charAt(0)
+  if (firstChar && !/[A-Z0-9"“'‘(…]/.test(firstChar)) {
+    out.unshift({ text: '…', highlight: false })
+  }
+
+  const last = out[out.length - 1]
+  const lastChar = last.text.trimEnd().slice(-1)
+  if (lastChar && !/[.!?:;"”')…]/.test(lastChar)) {
+    out.push({ text: '…', highlight: false })
+  }
+  return out
+}
+
+/**
+ * Agenda item labels arrive as "Agenda item 7.03: 7.03 FY 2027 …" because
+ * BoardDocs titles already start with the item number. The source badge says
+ * "Agenda", so drop the prefix and keep the number once.
+ */
+export function tidyHitLabel(label: string, sourceType: SearchSourceType, itemOrder: string | null): string {
+  if (sourceType !== 'agenda_item' || !itemOrder) return label
+  const prefix = `Agenda item ${itemOrder}: `
+  if (!label.startsWith(prefix)) return label
+  const title = label.slice(prefix.length).trim()
+  return title.startsWith(itemOrder) ? title : `${itemOrder} ${title}`
+}
+
 function isSourceType(value: unknown): value is SearchSourceType {
   return typeof value === 'string' && (SEARCH_SOURCE_TYPES as readonly string[]).includes(value)
 }
@@ -94,11 +134,12 @@ export function normalizeSearchHits(raw: unknown): SearchHit[] {
     const hit = entry as Record<string, unknown>
     if (!isSourceType(hit.source_type) || typeof hit.source_id !== 'string') continue
 
+    const itemOrder = typeof hit.item_order === 'string' ? hit.item_order : null
     hits.push({
       sourceType: hit.source_type,
       sourceId: hit.source_id,
-      label: typeof hit.label === 'string' ? hit.label : '',
-      itemOrder: typeof hit.item_order === 'string' ? hit.item_order : null,
+      label: typeof hit.label === 'string' ? tidyHitLabel(hit.label, hit.source_type, itemOrder) : '',
+      itemOrder,
       url: safeBoardDocsUrl(hit.url),
       segments: parseSnippet(hit.snippet),
     })

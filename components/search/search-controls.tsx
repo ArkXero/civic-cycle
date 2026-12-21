@@ -9,34 +9,27 @@ import {
   type SearchSourceType,
 } from '@/lib/search-snippet'
 
-interface SearchControlsProps {
-  sort: SearchSort
-  sources: SearchSourceType[]
-}
-
 const chip =
   'rounded-full border px-3 py-1 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const chipOn = 'border-primary bg-primary text-primary-foreground'
 const chipOff = 'border-border text-muted-foreground hover:bg-secondary hover:text-foreground'
 
-/** Sort toggle and "search in" source chips. State lives in the URL. */
-export function SearchControls({ sort, sources }: SearchControlsProps) {
+/** Push a change to the search URL, returning to the first page. */
+function useSearchNavigate() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const selected = new Set(sources)
-
-  const navigate = (update: (params: URLSearchParams) => void) => {
+  return (update: (params: URLSearchParams) => void) => {
     const params = new URLSearchParams(searchParams.toString())
     update(params)
     params.delete('page')
     router.push(`/search?${params.toString()}`)
   }
+}
 
-  const setSort = (next: SearchSort) =>
-    navigate((params) => {
-      if (next === 'relevance') params.delete('sort')
-      else params.set('sort', next)
-    })
+/** "Search in" source chips. State lives in the URL. */
+export function SearchControls({ sources }: { sources: SearchSourceType[] }) {
+  const navigate = useSearchNavigate()
+  const selected = new Set(sources)
 
   const toggleSource = (source: SearchSourceType) =>
     navigate((params) => {
@@ -48,44 +41,59 @@ export function SearchControls({ sort, sources }: SearchControlsProps) {
     })
 
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-      <div role="group" aria-label="Sort results" className="flex items-center gap-2">
-        <span className="text-sm font-medium text-muted-foreground">Sort:</span>
-        {(['relevance', 'date'] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={sort === value}
-            onClick={() => setSort(value)}
-            className={cn(chip, sort === value ? chipOn : chipOff)}
-          >
-            {value === 'relevance' ? 'Best match' : 'Newest'}
-          </button>
-        ))}
-      </div>
-
-      <div role="group" aria-label="Search in" className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-muted-foreground">Search in:</span>
+    <div role="group" aria-label="Search in" className="flex flex-wrap items-center gap-2">
+      <span className="mr-1 text-sm font-medium text-muted-foreground">Search in</span>
+      <button
+        type="button"
+        aria-pressed={selected.size === 0}
+        onClick={() => navigate((params) => params.delete('source'))}
+        className={cn(chip, selected.size === 0 ? chipOn : chipOff)}
+      >
+        Everything
+      </button>
+      {SEARCH_SOURCE_TYPES.map((source) => (
         <button
+          key={source}
           type="button"
-          aria-pressed={selected.size === 0}
-          onClick={() => navigate((params) => params.delete('source'))}
-          className={cn(chip, selected.size === 0 ? chipOn : chipOff)}
+          aria-pressed={selected.has(source)}
+          onClick={() => toggleSource(source)}
+          className={cn(chip, selected.has(source) ? chipOn : chipOff)}
         >
-          Everything
+          {SEARCH_SOURCE_LABELS[source]}
         </button>
-        {SEARCH_SOURCE_TYPES.map((source) => (
-          <button
-            key={source}
-            type="button"
-            aria-pressed={selected.has(source)}
-            onClick={() => toggleSource(source)}
-            className={cn(chip, selected.has(source) ? chipOn : chipOff)}
-          >
-            {SEARCH_SOURCE_LABELS[source]}
-          </button>
-        ))}
-      </div>
+      ))}
+    </div>
+  )
+}
+
+/** Best match / Newest, as a compact segmented control beside the result count. */
+export function SearchSortToggle({ sort }: { sort: SearchSort }) {
+  const navigate = useSearchNavigate()
+
+  const setSort = (next: SearchSort) =>
+    navigate((params) => {
+      if (next === 'relevance') params.delete('sort')
+      else params.set('sort', next)
+    })
+
+  return (
+    <div role="group" aria-label="Sort results" className="inline-flex rounded-md border border-border p-0.5">
+      {(['relevance', 'date'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={sort === value}
+          onClick={() => setSort(value)}
+          className={cn(
+            'rounded-[5px] px-2.5 py-1 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            sort === value
+              ? 'bg-secondary font-medium text-foreground'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
+        >
+          {value === 'relevance' ? 'Best match' : 'Newest'}
+        </button>
+      ))}
     </div>
   )
 }

@@ -5,8 +5,61 @@ import {
   parseSearchSources,
   parseSnippet,
   searchHitHref,
+  tidyHitLabel,
+  withContinuation,
   type SearchHit,
 } from '@/lib/search-snippet'
+
+describe('withContinuation', () => {
+  const text = (segments: { text: string }[]) => segments.map((segment) => segment.text).join('')
+
+  it('adds ellipses when a snippet starts or stops mid-sentence', () => {
+    const out = withContinuation([
+      { text: 'outlining options that are ', highlight: false },
+      { text: 'budget', highlight: true },
+      { text: '-neutral at the work', highlight: false },
+    ])
+    expect(text(out)).toBe('…outlining options that are budget-neutral at the work…')
+    expect(out[2]).toEqual({ text: 'budget', highlight: true })
+  })
+
+  it('leaves complete sentences alone', () => {
+    const segments = [{ text: 'The Board approved the budget.', highlight: false }]
+    expect(withContinuation(segments)).toEqual(segments)
+  })
+
+  it('normalizes the fragment delimiter', () => {
+    expect(text(withContinuation([{ text: 'As detailed in the agenda ... Item one.', highlight: false }]))).toBe(
+      'As detailed in the agenda … Item one.'
+    )
+  })
+
+  it('does not double an ellipsis from clipping', () => {
+    expect(text(withContinuation([{ text: 'Budget review continues…', highlight: false }]))).toBe('Budget review continues…')
+  })
+
+  it('returns [] for no segments', () => {
+    expect(withContinuation([])).toEqual([])
+  })
+})
+
+describe('tidyHitLabel', () => {
+  it('drops the repeated agenda item number', () => {
+    expect(tidyHitLabel('Agenda item 7.03: 7.03 FY 2027 Midyear Budget Review', 'agenda_item', '7.03')).toBe(
+      '7.03 FY 2027 Midyear Budget Review'
+    )
+  })
+
+  it('keeps the number when the title lacks it', () => {
+    expect(tidyHitLabel('Agenda item 7.03: Midyear Review', 'agenda_item', '7.03')).toBe('7.03 Midyear Review')
+  })
+
+  it('leaves other labels unchanged', () => {
+    expect(tidyHitLabel('Motion on 7.03 – passed 11-0', 'motion', '7.03')).toBe('Motion on 7.03 – passed 11-0')
+    expect(tidyHitLabel('Unexpected label', 'agenda_item', '7.03')).toBe('Unexpected label')
+    expect(tidyHitLabel('Agenda item 7.03: x', 'agenda_item', null)).toBe('Agenda item 7.03: x')
+  })
+})
 
 describe('parseSnippet', () => {
   it('splits ts_headline output into highlighted and plain segments', () => {

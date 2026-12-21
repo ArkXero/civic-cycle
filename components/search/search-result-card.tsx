@@ -1,9 +1,10 @@
 import Link from 'next/link'
-import { ExternalLink } from 'lucide-react'
+import { ArrowRight, ExternalLink } from 'lucide-react'
 import { docketDate, summaryExcerpt } from '@/components/record/format'
 import {
   SEARCH_SOURCE_LABELS,
   searchHitHref,
+  withContinuation,
   type SearchHit,
   type SnippetSegment,
 } from '@/lib/search-snippet'
@@ -48,7 +49,7 @@ function HitRow({ meetingId, hit }: { meetingId: string; hit: SearchHit }) {
         </span>
         {hit.segments.length > 0 && (
           <span className="mt-1 line-clamp-2 block text-[13.5px] leading-relaxed text-muted-foreground">
-            <Snippet segments={hit.segments} />
+            <Snippet segments={withContinuation(hit.segments)} />
           </span>
         )}
       </Link>
@@ -97,9 +98,13 @@ export function SearchResultCard({ meeting }: { meeting: SearchResultMeeting }) 
         )}
 
         {moreHits > 0 && (
-          <p className="mt-1 text-[12.5px] text-muted-foreground">
-            + {moreHits} more match{moreHits === 1 ? '' : 'es'} in this meeting
-          </p>
+          <Link
+            href={`/meetings/${meeting.id}`}
+            className="group/more mt-2 inline-flex items-center gap-1 rounded-sm text-[13px] font-medium text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {moreHits} more match{moreHits === 1 ? '' : 'es'} in this meeting
+            <ArrowRight aria-hidden className="size-3.5 transition-transform group-hover/more:translate-x-0.5" />
+          </Link>
         )}
       </div>
     </article>

@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import { SearchResults } from '@/components/search/search-results'
 import type { SearchResultMeeting } from '@/types'
+import type { SearchSort } from '@/lib/search-snippet'
 
 interface SearchResultsClientProps {
   initialResults: SearchResultMeeting[]
@@ -10,6 +11,7 @@ interface SearchResultsClientProps {
   initialPage: number
   initialTotalPages: number
   initialTotalCount: number
+  sort: SearchSort
 }
 
 export function SearchResultsClient({
@@ -17,7 +19,8 @@ export function SearchResultsClient({
   initialQuery,
   initialPage,
   initialTotalPages,
-  initialTotalCount
+  initialTotalCount,
+  sort
 }: SearchResultsClientProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -35,6 +38,7 @@ export function SearchResultsClient({
       currentPage={initialPage}
       totalPages={initialTotalPages}
       totalCount={initialTotalCount}
+      sort={sort}
       onPageChange={handlePageChange}
     />
   )

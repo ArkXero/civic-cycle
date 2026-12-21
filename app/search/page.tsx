@@ -69,15 +69,17 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           <ViewingDistrict districtId={districtId} />
         </div>
         <SearchBar initialQuery={query} className="max-w-2xl" districtId={districtId} />
-        <p className="mt-2 text-xs text-muted-foreground">
-          Use &quot;quotes&quot; for an exact phrase, OR for either word, and -word to exclude a word.
-        </p>
+        <ul aria-label="Search tips" className="mt-3 flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+          <li><code className={TIP}>&quot;bell schedule&quot;</code> exact phrase</li>
+          <li><code className={TIP}>budget OR funding</code> either word</li>
+          <li><code className={TIP}>-transportation</code> leave out a word</li>
+        </ul>
       </div>
 
       {query && (
-        <div className="mb-8 space-y-4">
+        <div className="mb-6 space-y-3 border-y border-border py-4">
           <Suspense>
-            <SearchControls sort={sort} sources={sources} />
+            <SearchControls sources={sources} />
             <MeetingFilters
               basePath="/search"
               currentBody={params.body}
@@ -96,6 +98,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             initialPage={page}
             initialTotalPages={totalPages}
             initialTotalCount={count}
+            sort={sort}
           />
         </Suspense>
       )}
@@ -114,6 +117,8 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     </div>
   );
 }
+
+const TIP = "rounded border border-border bg-secondary/50 px-1.5 py-0.5 font-mono text-[11px] text-foreground";
 
 function toArray(value: string | string[] | undefined): string[] {
   if (Array.isArray(value)) return value;

@@ -142,15 +142,12 @@ export function Header() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="inline-flex h-8 items-center gap-2 rounded-md border border-border bg-background/60 pl-2.5 pr-1.5 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+              className="inline-flex h-8 items-center gap-2 rounded-md border border-border bg-background/60 px-2.5 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
               aria-label="Search meetings and pages"
               aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
             >
               <Search size={14} strokeWidth={2} aria-hidden="true" />
               <span className="hidden lg:inline">Search</span>
-              <kbd className="rounded-sm border border-border bg-secondary px-1.5 py-px font-mono text-[10.5px] text-muted-foreground">
-                {isMac ? '⌘K' : 'Ctrl K'}
-              </kbd>
             </button>
 
             <nav

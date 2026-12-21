@@ -21,3 +21,12 @@ export function parseRecentSearches(raw: string | null): string[] {
     return []
   }
 }
+
+/**
+ * Whether this browser has ever run a search. The marker outlives clearing the
+ * recent list; a non-empty recent list also counts, for history saved before
+ * the marker existed.
+ */
+export function hasSearchedBefore(marker: string | null, recentRaw: string | null): boolean {
+  return marker === '1' || parseRecentSearches(recentRaw).length > 0
+}

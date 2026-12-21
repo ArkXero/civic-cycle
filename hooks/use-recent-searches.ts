@@ -1,22 +1,26 @@
 'use client'
 
 import { useMemo, useSyncExternalStore } from 'react'
-import { addRecentSearch, parseRecentSearches } from '@/lib/recent-searches'
+import { addRecentSearch, hasSearchedBefore, parseRecentSearches } from '@/lib/recent-searches'
 
 /**
- * Searches run from the command palette, newest first. A per-device
+ * Searches run from the command palette or search page, newest first. A per-device
  * convenience, so it lives in localStorage rather than the profile.
  */
 const STORAGE_KEY = 'civic-cycle:recent-searches'
+const SEARCHED_KEY = 'civic-cycle:has-searched'
 const CHANGE_EVENT = 'civic-cycle:recent-searches-change'
 
-function readRaw(): string | null {
+function read(key: string): string | null {
   try {
-    return window.localStorage.getItem(STORAGE_KEY)
+    return window.localStorage.getItem(key)
   } catch {
     return null
   }
 }
+
+const readRaw = () => read(STORAGE_KEY)
+const readHasSearched = () => hasSearchedBefore(read(SEARCHED_KEY), read(STORAGE_KEY))
 
 function write(list: string[]) {
   try {
@@ -30,7 +34,7 @@ function write(list: string[]) {
 
 function subscribe(onChange: () => void) {
   const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) onChange()
+    if (event.key === STORAGE_KEY || event.key === SEARCHED_KEY) onChange()
   }
   window.addEventListener('storage', onStorage)
   window.addEventListener(CHANGE_EVENT, onChange)
@@ -40,15 +44,31 @@ function subscribe(onChange: () => void) {
   }
 }
 
+function markSearched() {
+  try {
+    window.localStorage.setItem(SEARCHED_KEY, '1')
+  } catch {
+    // Storage blocked: the starter suggestions just keep showing.
+  }
+}
+
 export function rememberSearch(query: string) {
+  markSearched()
   write(addRecentSearch(parseRecentSearches(readRaw()), query))
 }
 
 export function clearRecentSearches() {
+  // Only someone who has searched has history to clear; keep the starters hidden.
+  markSearched()
   write([])
 }
 
 export function useRecentSearches(): string[] {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null)
   return useMemo(() => parseRecentSearches(raw), [raw])
+}
+
+/** True once this browser has run any search; never resets, even when history is cleared. */
+export function useHasSearched(): boolean {
+  return useSyncExternalStore(subscribe, readHasSearched, () => false)
 }

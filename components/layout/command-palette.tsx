@@ -11,7 +11,7 @@ import { docketDate } from '@/components/record/format'
 import type { NavLink } from '@/lib/constants'
 import { withContinuation } from '@/lib/search-snippet'
 import { setNavLabelMode, useNavLabelMode } from '@/hooks/use-nav-label-mode'
-import { clearRecentSearches, rememberSearch, useRecentSearches } from '@/hooks/use-recent-searches'
+import { clearRecentSearches, rememberSearch, useHasSearched, useRecentSearches } from '@/hooks/use-recent-searches'
 import { cn } from '@/lib/utils'
 import type { SearchResultMeeting } from '@/types'
 
@@ -165,6 +165,7 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
   const { resolvedTheme, setTheme } = useTheme()
   const navLabelMode = useNavLabelMode()
   const recentSearches = useRecentSearches()
+  const hasSearched = useHasSearched()
   const [query, setQuery] = useState('')
   const trimmed = query.trim()
   const live = useLiveResults(trimmed, open)
@@ -336,19 +337,22 @@ export function CommandPalette({ open, onOpenChange, links }: CommandPaletteProp
                   </Command.Group>
                 )}
 
-                <Command.Group heading="Try searching" className={groupClass}>
-                  {SUGGESTED_SEARCHES.map((text) => (
-                    <Command.Item
-                      key={text}
-                      value={`suggested ${text}`}
-                      onSelect={() => searchFor(text)}
-                      className={itemClass}
-                    >
-                      <Sparkles aria-hidden="true" />
-                      <span className="min-w-0 flex-1 truncate">{text}</span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
+                {/* Starter ideas for first-time visitors only. */}
+                {!hasSearched && (
+                  <Command.Group heading="Try searching" className={groupClass}>
+                    {SUGGESTED_SEARCHES.map((text) => (
+                      <Command.Item
+                        key={text}
+                        value={`suggested ${text}`}
+                        onSelect={() => searchFor(text)}
+                        className={itemClass}
+                      >
+                        <Sparkles aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{text}</span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
               </>
             )}
 

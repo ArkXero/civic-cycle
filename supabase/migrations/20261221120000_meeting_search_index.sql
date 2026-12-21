@@ -410,6 +410,8 @@ declare
   q tsquery;
   pos_q tsquery;
   neg_q tsquery;
+  prefilter_q tsquery;
+  needs_row_check boolean;
   page_ids uuid[];
   page_scores real[];
   page_total bigint;
@@ -427,6 +429,18 @@ begin
   end if;
   pos_q := public.search_query_terms(q, false);
   neg_q := public.search_query_terms(q, true);
+  if pos_q is null then
+    return; -- nothing to look for: the query only excludes words
+  end if;
+
+  -- Matching a meeting's concatenated vectors can differ from matching its
+  -- rows one at a time. A query without exclusions can only gain matches from
+  -- concatenation, so it is itself a safe prefilter; with exclusions (which
+  -- could hide a meeting whose excluded word is in another row), prefilter on
+  -- any positive term. Single terms and OR-only queries match identically, so
+  -- only AND, phrase and NOT queries need the per-row check.
+  prefilter_q := case when neg_q is null then q else pos_q end;
+  needs_row_check := q::text ~ '[&!<]';
 
   p_limit := least(greatest(coalesce(p_limit, 9), 1), 50);
   p_offset := greatest(coalesce(p_offset, 0), 0);
@@ -454,27 +468,54 @@ begin
         )
       )
   ),
+  -- Which sources match each meeting. Title/transcript and summary vectors
+  -- are single rows, so they are exact. The per-meeting aggregate vectors are
+  -- a GIN prefilter: AND, phrase and NOT queries can match an aggregate
+  -- differently from its rows, so for those a meeting that only matches via
+  -- aggregates is confirmed below against its own rows.
   matched as (
-    select m.id as mid from public.meetings as m
+    select m.id as mid, 1 as src from public.meetings as m
     where (p_sources is null or 'meeting' = any (p_sources)) and m.search_vector @@ q
     union all
-    select s.meeting_id from public.summaries as s
+    select s.meeting_id, 2 from public.summaries as s
     where (p_sources is null or 'summary' = any (p_sources)) and s.search_vector @@ q
     union all
-    select x.meeting_id from public.meeting_search_index as x
-    where (p_sources is null or 'agenda_item' = any (p_sources)) and x.agenda_vector @@ q
+    select x.meeting_id, 3 from public.meeting_search_index as x
+    where (p_sources is null or 'agenda_item' = any (p_sources)) and x.agenda_vector @@ prefilter_q
     union all
-    select x.meeting_id from public.meeting_search_index as x
-    where (p_sources is null or 'motion' = any (p_sources)) and x.motion_vector @@ q
+    select x.meeting_id, 4 from public.meeting_search_index as x
+    where (p_sources is null or 'motion' = any (p_sources)) and x.motion_vector @@ prefilter_q
     union all
-    select x.meeting_id from public.meeting_search_index as x
-    where (p_sources is null or 'document' = any (p_sources)) and x.document_vector @@ q
+    select x.meeting_id, 5 from public.meeting_search_index as x
+    where (p_sources is null or 'document' = any (p_sources)) and x.document_vector @@ prefilter_q
   ),
-  candidates as (
-    select e.id, e.meeting_date, count(*) as n_sources
+  flagged as (
+    select e.id, e.meeting_date,
+           bool_or(mt.src <= 2) as exact_hit,
+           bool_or(mt.src = 3) as agenda_pre,
+           bool_or(mt.src = 4) as motion_pre,
+           bool_or(mt.src = 5) as document_pre,
+           count(*) as n_sources
     from matched as mt
     join eligible as e on e.id = mt.mid
     group by e.id, e.meeting_date
+  ),
+  candidates as (
+    -- Checks run cheapest first and stop at the first matching row.
+    select f.id, f.meeting_date, f.n_sources
+    from flagged as f
+    where f.exact_hit
+       or not needs_row_check
+       or (f.agenda_pre and exists (
+             select 1 from public.agenda_items as ai
+             where ai.meeting_id = f.id and ai.search_vector @@ q))
+       or (f.motion_pre and exists (
+             select 1 from public.agenda_item_motions as mo
+             where mo.meeting_id = f.id and not mo.is_superseded and mo.search_vector @@ q))
+       or (f.document_pre and exists (
+             select 1 from public.meeting_documents as md
+             where md.meeting_id = f.id and md.extraction_status = 'extracted'
+               and md.search_vector @@ q))
   ),
   scored as (
     select c.id,
@@ -511,8 +552,8 @@ begin
   end if;
 
   -- Phase 2: per-row hits, only within the page's meetings. A row is a hit
-  -- if it matches the whole query, or (ranked lower) any positive term, as
-  -- long as it contains no excluded term.
+  -- if it matches the whole query, or (ranked lower) any positive term
+  -- without an excluded clause.
   return query
   with page_rows as (
     select u.page_meeting_id, u.page_score, u.ord
@@ -574,8 +615,10 @@ begin
              else ts_rank(rh.vec, pos_q, 32) * rh.weight * 0.1
            end as rank
     from row_hits as rh
-    where (rh.vec @@ q or (pos_q is not null and rh.vec @@ pos_q))
-      and not (neg_q is not null and rh.vec @@ neg_q)
+    -- Rows matching the whole query always count. Partial matches (any
+    -- positive term) count only without an excluded clause.
+    where rh.vec @@ q
+       or (rh.vec @@ pos_q and not (neg_q is not null and rh.vec @@ neg_q))
   ),
   ranked_hits as (
     select mh.*,

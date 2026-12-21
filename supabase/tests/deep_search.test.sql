@@ -1,5 +1,5 @@
 begin;
-select plan(26);
+select plan(31);
 
 -- Fixtures: A matches "budget" in an agenda title and motion; B only deep in an
 -- attachment; C is summarized but unpublished; D is still pending.
@@ -46,6 +46,15 @@ update public.meetings set transcript_text = repeat('opening remarks ', 13000) |
  where id = 'd5000000-0000-4000-8000-00000000000a';
 update public.agenda_item_motions set mover = 'Ms. Plorvane', seconder = 'Mr. Quintaro'
  where agenda_item_id = 'd5000000-0000-4000-8000-0000000000a1';
+
+-- Meeting E: two agenda items whose words must not combine across rows.
+insert into public.meetings (id, title, body, meeting_date, status, source_url) values
+  ('d5000000-0000-4000-8000-00000000000e', 'Deep Search Row Semantics', 'FCPS School Board', '2026-10-01', 'summarized', 'https://example.test/ds-e');
+insert into public.summaries (meeting_id, summary_text, published) values
+  ('d5000000-0000-4000-8000-00000000000e', 'Routine business.', true);
+insert into public.agenda_items (id, meeting_id, external_id, item_order, title, body_markdown) values
+  ('d5000000-0000-4000-8000-0000000000e1', 'd5000000-0000-4000-8000-00000000000e', 'ds-e1', '1.01', 'Plinkor Grant', 'plinkor grant review closing words'),
+  ('d5000000-0000-4000-8000-0000000000e2', 'd5000000-0000-4000-8000-00000000000e', 'ds-e2', '1.02', 'Athletics Fields', 'athletics plinkor athletics');
 
 -- The search index is rebuilt by deferred triggers, which fire at commit.
 -- This test rolls back, so flush them explicitly (also exercises the triggers).
@@ -200,6 +209,40 @@ select ok(
     from generate_series(0, 5) as i
   )) @@ to_tsquery('simple', md5('1')),
   'oversized vectors are concatenated without error, keeping the earlier parts searchable'
+);
+
+-- Per-row semantics through the meeting index (meeting E).
+select ok(
+  'd5000000-0000-4000-8000-00000000000e'::uuid in (
+    select meeting_id from public.search_meeting_content('plinkor -athletics', p_sources => array['agenda_item'])
+  ),
+  'an excluded word in one agenda item does not hide a meeting whose other item matches'
+);
+select ok(
+  'd5000000-0000-4000-8000-00000000000e'::uuid not in (
+    select meeting_id from public.search_meeting_content('grant athletics', p_sources => array['agenda_item'])
+  ),
+  'terms in different agenda items do not combine into a match'
+);
+select ok(
+  'd5000000-0000-4000-8000-00000000000e'::uuid not in (
+    select meeting_id from public.search_meeting_content('"words athletics"', p_sources => array['agenda_item'])
+  ),
+  'a phrase does not match across the boundary between two agenda items'
+);
+select ok(
+  (
+    select bool_or(hit->>'source_id' = 'd5000000-0000-4000-8000-0000000000e2')
+    from public.search_meeting_content('plinkor or grant -athletics', p_sources => array['agenda_item'])
+      cross join lateral jsonb_array_elements(hits) as hit
+    where meeting_id = 'd5000000-0000-4000-8000-00000000000e'
+  ),
+  'a row matching an OR branch is a hit even if it contains a word excluded from another branch'
+);
+select is(
+  (select count(*)::int from public.search_meeting_content('-athletics')),
+  0,
+  'a query that only excludes words returns nothing'
 );
 
 select * from finish();
